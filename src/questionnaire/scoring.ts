@@ -1,5 +1,5 @@
 import { QuestionnaireType } from 'src/types/enums';
-import { INSTRUMENTS } from './instruments';
+import { INSTRUMENTS, MDQ_Q1_ITEMS, optionsFor } from './instruments';
 
 /**
  * Deterministic scoring of standardized screening instruments — fixed
@@ -19,13 +19,15 @@ export function validateAnswers(
   type: QuestionnaireType,
   answers: number[],
 ): string | null {
-  const { items, options, name } = INSTRUMENTS[type];
-  if (answers.length !== items.length) {
-    return `${name} requires exactly ${items.length} answers`;
+  const def = INSTRUMENTS[type];
+  if (answers.length !== def.items.length) {
+    return `${def.name} requires exactly ${def.items.length} answers`;
   }
-  const max = options[options.length - 1].value;
-  if (answers.some((a) => !Number.isInteger(a) || a < 0 || a > max)) {
-    return `${name} answers must be integers between 0 and ${max}`;
+  for (let i = 0; i < answers.length; i++) {
+    const allowed = optionsFor(def, i).map((o) => o.value);
+    if (!Number.isInteger(answers[i]) || !allowed.includes(answers[i])) {
+      return `${def.name} answer ${i + 1} must be one of ${allowed.join(', ')}`;
+    }
   }
   return null;
 }
@@ -159,11 +161,46 @@ function scoreDass21(answers: number[]): ScoringResult {
   };
 }
 
+// MDQ — Hirschfeld et al. (2000). Scoring as printed on the form ("How to
+// Score"): further medical assessment for bipolar disorder is warranted if the
+// person answers Yes to 7 or more of the 13 events in question 1, AND Yes to
+// question 2 (several at the same time), AND "Moderate problem" or "Serious
+// problem" to question 3. Questions 4 and 5 are recorded but not scored.
+// `score` is the number of question-1 events answered Yes (0-13).
+// A positive screen is NOT a diagnosis; NICE CG185 advises against using
+// questionnaires alone to identify bipolar disorder, so the label only ever
+// says that a professional assessment is suggested.
+export const MDQ_POSITIVE_EVENTS = 7;
+const MDQ_PROBLEM = ['No problem', 'Minor problem', 'Moderate problem', 'Serious problem'];
+
+function scoreMdq(answers: number[]): ScoringResult {
+  const score = answers.slice(0, MDQ_Q1_ITEMS).reduce((a, b) => a + b, 0);
+  const sameTime = answers[13] === 1;
+  const problem = answers[14];
+  const screenPositive = score >= MDQ_POSITIVE_EVENTS && sameTime && problem >= 2;
+  return {
+    score,
+    severityLabel: screenPositive
+      ? 'Further professional assessment suggested'
+      : 'Screening criteria not met',
+    subscores: {
+      eventsYes: score,
+      severalAtSameTime: sameTime,
+      problemLevel: MDQ_PROBLEM[problem],
+      familyHistory: answers[15] === 1,
+      previouslyToldByProfessional: answers[16] === 1,
+      screenPositive,
+    },
+    crisisFlag: false,
+  };
+}
+
 const SCORERS: Record<QuestionnaireType, (a: number[]) => ScoringResult> = {
   PHQ9: scorePhq9,
   GAD7: scoreGad7,
   OCIR: scoreOcir,
   DASS21: scoreDass21,
+  MDQ: scoreMdq,
 };
 
 /** Caller must have run validateAnswers first. */

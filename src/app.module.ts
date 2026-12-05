@@ -17,6 +17,7 @@ import { ReportModule } from './report/report.module';
 import { AdminModule } from './admin/admin.module';
 import { QuestionnaireModule } from './questionnaire/questionnaire.module';
 import { ScreeningModule } from './screening/screening.module';
+import { PathwayModule } from './pathway/pathway.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ScreeningModule } from './screening/screening.module';
     AdminModule,
     QuestionnaireModule,
     ScreeningModule,
+    PathwayModule,
   ],
   controllers: [AppController],
   providers: [AppService],

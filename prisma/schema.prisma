@@ -56,6 +56,13 @@ enum QuestionnaireType {
   GAD7
   OCIR
   DASS21
+  MDQ
+}
+
+/// A disorder-specific support pathway. Screening support, never a diagnosis.
+enum Pathway {
+  OCD
+  BIPOLAR
 }
 
 /// Where a therapist's application stands. APPROVED is kept in sync with TherapistProfile.isVerified.
@@ -102,6 +109,10 @@ model User {
   riskAssessments         RiskAssessment[]
   connectionsAsPatient    TherapistConnection[]   @relation("PatientConnections")
   connectionsAsTherapist  TherapistConnection[]   @relation("TherapistConnections")
+  pathwayAssessments      PathwayAssessment[]
+  activityEntries         ActivityEntry[]
+  erpPlansAsPatient       ErpPlan[]               @relation("ErpPatient")
+  erpPlansAsTherapist     ErpPlan[]               @relation("ErpTherapist")
 
   @@map("users")
 }
@@ -251,6 +262,9 @@ model MoodLog {
   /// Tone of the note from the emotion model (null: no note, or the model was unavailable). The chosen mood is never changed.
   detectedEmotion EmotionLabel?
   emotionScore    Float?
+  /// Bipolar pathway tracking (optional): energy 1-10 and hours slept last night.
+  energy          Int?
+  sleepHours      Float?
   loggedAt        DateTime      @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -287,17 +301,26 @@ model ChatMessage {
 }
 
 model CbtExercise {
-  id          String   @id @default(uuid())
-  title       String
-  description String
-  category    String
-  steps       String[]
-  duration    Int?
-  difficulty  String   @default("beginner")
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  id           String   @id @default(uuid())
+  title        String
+  description  String
+  category     String
+  steps        String[]
+  duration     Int?
+  difficulty   String   @default("beginner")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  /// Stable key for seeded pathway activities (e.g. "ocd-cycle-map"); null for admin-created exercises.
+  slug         String?  @unique
+  pathway      Pathway?
+  /// Form definition for a repeatable structured activity (see src/cbt/activity-fields.ts). Null: a plain step list.
+  fields       Json?
+  safetyNote   String?
+  /// "DRAFT" until a qualified clinician has reviewed the wording, then "CLINICIAN_REVIEWED".
+  reviewStatus String   @default("DRAFT")
 
   completions ExerciseCompletion[]
+  entries     ActivityEntry[]
 
   @@map("cbt_exercises")
 }
@@ -423,4 +446,77 @@ model RiskAssessment {
 
   @@index([userId, computedAt])
   @@map("risk_assessments")
+}
+
+/// One filled-in structured activity (repeatable: a patient can fill the same activity many times).
+model ActivityEntry {
+  id         String   @id @default(uuid())
+  userId     String
+  exerciseId String
+  answers    Json
+  /// A free-text answer matched the shared crisis check.
+  isCrisis   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercise CbtExercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("activity_entries")
+}
+
+/// A guided-question session for a pathway. Answers are the patient's own words (PATIENT_REPORTED).
+model PathwayAssessment {
+  id         String   @id @default(uuid())
+  userId     String
+  pathway    Pathway
+  /// [{questionId, answer}] — a skipped question is absent, never filled in.
+  answers    Json
+  safetyFlag Boolean  @default(false)
+  /// information | routine_assessment | prompt_assessment | urgent_support
+  nextStep   String
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("pathway_assessments")
+}
+
+/// An exposure and response prevention plan. Written by a linked therapist only; the app never designs exposure tasks.
+model ErpPlan {
+  id           String   @id @default(uuid())
+  patientId    String
+  therapistId  String
+  title        String
+  /// [{description, expectedDistress (0-10)}], easiest first.
+  steps        Json
+  instructions String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  patient   User          @relation("ErpPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  therapist User          @relation("ErpTherapist", fields: [therapistId], references: [id], onDelete: Cascade)
+  progress  ErpProgress[]
+
+  @@index([patientId])
+  @@map("erp_plans")
+}
+
+/// The patient's record of practising one step of their ERP plan.
+model ErpProgress {
+  id             String   @id @default(uuid())
+  planId         String
+  stepIndex      Int
+  distressBefore Int
+  distressAfter  Int
+  note           String?
+  isCrisis       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  plan ErpPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId, createdAt])
+  @@map("erp_progress")
 }

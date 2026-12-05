@@ -142,13 +142,31 @@ export class JournalService {
       where: { id, userId },
     });
     if (!entry) throw new ForbiddenException('Access denied or entry not found');
-    return this.prisma.journalEntry.update({
+    // Edited content gets the same checks as new content: otherwise crisis words
+    // added in an edit would raise no alert, and the old emotion would stay.
+    const contentChanged = dto.content !== undefined && dto.content !== entry.content;
+    const analysis = contentChanged
+      ? { ...(await this.detectEmotion(dto.content!)), isCrisis: this.checkCrisis(dto.content!) }
+      : null;
+    const updated = await this.prisma.journalEntry.update({
       where: { id },
       data: {
         ...(dto.title !== undefined && { title: dto.title }),
         ...(dto.content !== undefined && { content: dto.content }),
+        ...(analysis && { detectedEmotion: analysis.emotion, emotionScore: analysis.score, isCrisis: analysis.isCrisis }),
       },
     });
+    // Alert only when an edit newly turns an entry into a crisis entry.
+    if (analysis?.isCrisis && !entry.isCrisis) {
+      await this.notificationService.createNotification(
+        userId,
+        'Crisis Detected',
+        'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
+        'CRISIS_DETECTED',
+      );
+      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'journal');
+    }
+    return updated;
   }
 
   /** A linked therapist only (confirmed/completed appointment, or the patient shares with them). */

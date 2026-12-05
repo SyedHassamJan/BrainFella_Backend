@@ -4,7 +4,7 @@ import { MailService, escapeHtml } from 'src/common/mail.service';
 import { linkedTherapistIds } from 'src/common/patient-access';
 
 /** Where a crisis signal came from (used only to word the alert; no content is shared). */
-export type CrisisSource = 'journal' | 'chat' | 'screening' | 'questionnaire' | 'mood';
+export type CrisisSource = 'journal' | 'chat' | 'screening' | 'questionnaire' | 'mood' | 'pathway' | 'activity';
 
 const SOURCE_LABEL: Record<CrisisSource, string> = {
   journal: 'a journal entry',
@@ -12,6 +12,8 @@ const SOURCE_LABEL: Record<CrisisSource, string> = {
   screening: 'a screening input',
   questionnaire: 'a questionnaire answer',
   mood: 'a mood check-in',
+  pathway: 'guided support questions',
+  activity: 'a self-help activity',
 };
 
 /**

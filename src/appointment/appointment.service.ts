@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -65,6 +66,7 @@ export class AppointmentService {
       appointmentId,
       therapistId,
     );
+    assertTransition(appointment.status, 'CONFIRMED');
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: 'CONFIRMED' },
@@ -86,6 +88,7 @@ export class AppointmentService {
       },
     });
     if (!appointment) throw new ForbiddenException('Access denied or appointment not found');
+    assertTransition(appointment.status, 'CANCELLED');
     const updated = await this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: 'CANCELLED' },
@@ -106,7 +109,8 @@ export class AppointmentService {
     therapistId: string,
     dto: CompleteAppointmentDto,
   ) {
-    await this.findAndVerifyTherapist(appointmentId, therapistId);
+    const appointment = await this.findAndVerifyTherapist(appointmentId, therapistId);
+    assertTransition(appointment.status, 'COMPLETED');
     return this.prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: 'COMPLETED', ...dto },
@@ -124,5 +128,23 @@ export class AppointmentService {
     if (appointment.therapistId !== therapistId)
       throw new ForbiddenException('You are not the therapist for this appointment');
     return appointment;
+  }
+}
+
+/**
+ * Allowed status changes. A confirmed appointment links the therapist to the
+ * patient's records, so a cancelled or completed booking must never be
+ * re-confirmed (that would silently restore access).
+ */
+export const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+export function assertTransition(from: string, to: string) {
+  if (!ALLOWED_TRANSITIONS[from]?.includes(to)) {
+    throw new BadRequestException(`A ${from.toLowerCase()} appointment cannot be ${to.toLowerCase()}.`);
   }
 }

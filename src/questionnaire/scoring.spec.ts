@@ -8,8 +8,8 @@ describe('questionnaire scoring', () => {
       expect(validateAnswers('PHQ9', fill(8, 0))).toMatch(/exactly 9/);
     });
     it('rejects out-of-range and non-integer values', () => {
-      expect(validateAnswers('PHQ9', [...fill(8, 0), 4])).toMatch(/0 and 3/);
-      expect(validateAnswers('OCIR', [...fill(17, 0), 5])).toMatch(/0 and 4/);
+      expect(validateAnswers('PHQ9', [...fill(8, 0), 4])).toMatch(/one of 0, 1, 2, 3$/);
+      expect(validateAnswers('OCIR', [...fill(17, 0), 5])).toMatch(/one of 0, 1, 2, 3, 4$/);
       expect(validateAnswers('GAD7', [...fill(6, 0), -1])).not.toBeNull();
       expect(validateAnswers('GAD7', [...fill(6, 0), 1.5])).not.toBeNull();
     });
@@ -145,6 +145,40 @@ describe('questionnaire scoring', () => {
         scoreQuestionnaire('DASS21', sub([1, 6, 8, 11, 12, 14, 18], 1))
           .subscores,
       ).toMatchObject({ stress: { score: 14, severity: 'Normal' } });
+    });
+  });
+
+  describe('MDQ (rule printed on the form)', () => {
+    // 13 yes/no events, then Q2 (same period), Q3 (problem 0-3), Q4, Q5.
+    const mdq = (yes: number, sameTime: number, problem: number, q4 = 0, q5 = 0) => [
+      ...Array.from({ length: 13 }, (_, i) => (i < yes ? 1 : 0)),
+      sameTime,
+      problem,
+      q4,
+      q5,
+    ];
+    it('is positive only with >=7 events AND same period AND moderate/serious problem', () => {
+      expect(scoreQuestionnaire('MDQ', mdq(7, 1, 2)).subscores).toMatchObject({ screenPositive: true });
+      expect(scoreQuestionnaire('MDQ', mdq(13, 1, 3)).subscores).toMatchObject({ screenPositive: true });
+      expect(scoreQuestionnaire('MDQ', mdq(6, 1, 3)).subscores).toMatchObject({ screenPositive: false });
+      expect(scoreQuestionnaire('MDQ', mdq(13, 0, 3)).subscores).toMatchObject({ screenPositive: false });
+      expect(scoreQuestionnaire('MDQ', mdq(13, 1, 1)).subscores).toMatchObject({ screenPositive: false });
+    });
+    it('scores the number of question-1 events and never says "bipolar" in the label', () => {
+      const r = scoreQuestionnaire('MDQ', mdq(9, 1, 2, 1, 0));
+      expect(r.score).toBe(9);
+      expect(r.severityLabel).toBe('Further professional assessment suggested');
+      expect(r.subscores).toMatchObject({ problemLevel: 'Moderate problem', familyHistory: true, previouslyToldByProfessional: false });
+      expect(scoreQuestionnaire('MDQ', mdq(2, 0, 0)).severityLabel).toBe('Screening criteria not met');
+      expect(r.crisisFlag).toBe(false);
+    });
+    it('validates per-item options (yes/no items cannot be 2; Q3 can)', () => {
+      expect(validateAnswers('MDQ', mdq(7, 1, 3))).toBeNull();
+      const bad = mdq(7, 1, 3);
+      bad[0] = 2;
+      expect(validateAnswers('MDQ', bad)).toMatch(/answer 1 must be one of/);
+      expect(validateAnswers('MDQ', mdq(7, 1, 4))).toMatch(/answer 15/);
+      expect(validateAnswers('MDQ', mdq(7, 1, 2).slice(0, 16))).toMatch(/exactly 17/);
     });
   });
 });

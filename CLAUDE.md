@@ -34,11 +34,12 @@ appointment/  ← book / confirm / cancel / complete
 journal/      ← AI emotion detection, crisis detection
 mood/         ← mood logs, 7-day insights
 chatbot/      ← Groq (gpt-oss-120b) sessions + HuggingFace emotion
-cbt/          ← CBT exercise library + completions
+cbt/          ← CBT exercise library + completions; structured pathway activities (field definitions, repeatable entries) and ERP plans (therapist-written)
+pathway/      ← OCD + bipolar guided questions, rule-based next step, labelled summaries (no AI, no scores)
 report/       ← cron-generated weekly reports → email
 admin/        ← platform stats, user management, crisis events
 notification/ ← global in-app notifications (injected everywhere)
-questionnaire/← PHQ-9 / GAD-7 / OCI-R / DASS-21 scoring (no AI)
+questionnaire/← PHQ-9 / GAD-7 / OCI-R / DASS-21 / MDQ scoring (no AI)
 screening/    ← text analysis (HF models) + voice proxy to the ML service
 common/       ← shared crisis keywords, Hugging Face + Groq helpers, therapist-link check
 prisma/       ← global PrismaModule / PrismaService

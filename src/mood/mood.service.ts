@@ -84,6 +84,8 @@ export class MoodService {
         averageIntensity: null,
         emotionBreakdown: {},
         dailyAverages: [],
+        averageEnergy: null,
+        averageSleepHours: null,
       };
     }
 
@@ -117,7 +119,14 @@ export class MoodService {
       logCount: data.count,
     }));
 
+    const mean = (xs: (number | null)[]) => {
+      const v = xs.filter((x): x is number => x !== null);
+      return v.length ? parseFloat((v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)) : null;
+    };
+
     return {
+      averageEnergy: mean(logs.map((l) => l.energy)),
+      averageSleepHours: mean(logs.map((l) => l.sleepHours)),
       totalLogs: logs.length,
       dominantEmotion,
       averageIntensity: parseFloat(averageIntensity.toFixed(1)),

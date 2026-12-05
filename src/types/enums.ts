@@ -5,4 +5,5 @@ export {
   SessionType,
   ReportStatus,
   QuestionnaireType,
+  Pathway,
 } from '@prisma/client';

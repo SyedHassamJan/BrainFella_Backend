@@ -9,15 +9,41 @@ import { QuestionnaireType } from 'src/types/enums';
  *  - GAD-7:   Spitzer, Kroenke, Williams & Löwe (2006), Arch Intern Med 166(10).
  *  - OCI-R:   Foa et al. (2002), Psychological Assessment 14(4).
  *  - DASS-21: Lovibond & Lovibond (1995), Manual for the DASS, 2nd ed.
+ *  - MDQ:     Hirschfeld et al. (2000), Am J Psychiatry 157:1873-1875. Wording
+ *             and scoring copied from the OHSU / CMS quality-measure reprint
+ *             ("Adapted from Hirschfeld R, Williams J, Spitzer RL, et al.").
  */
+export interface AnswerOption {
+  value: number;
+  label: string;
+}
+
 export interface InstrumentDefinition {
   type: QuestionnaireType;
   name: string;
   measures: string;
   instructions: string;
-  options: { value: number; label: string }[];
+  /** Answer options shared by every item unless `itemOptions` overrides one. */
+  options: AnswerOption[];
   items: string[];
+  /** Per-item answer options, by 0-based item index (instruments whose items are not all on one scale). */
+  itemOptions?: Record<number, AnswerOption[]>;
+  /** Text the published form prints alongside the items (shown to the user verbatim). */
+  note?: string;
 }
+
+/** Answer options for item `index` of an instrument. */
+export function optionsFor(def: InstrumentDefinition, index: number): AnswerOption[] {
+  return def.itemOptions?.[index] ?? def.options;
+}
+
+const yesNo: AnswerOption[] = [
+  { value: 1, label: 'Yes' },
+  { value: 0, label: 'No' },
+];
+
+/** MDQ question 1 has 13 yes/no sub-items; questions 2-5 follow as items 14-17. */
+export const MDQ_Q1_ITEMS = 13;
 
 const frequency2Weeks = [
   { value: 0, label: 'Not at all' },
@@ -136,5 +162,42 @@ export const INSTRUMENTS: Record<QuestionnaireType, InstrumentDefinition> = {
       'I felt scared without any good reason',
       'I felt that life was meaningless',
     ],
+  },
+  MDQ: {
+    type: 'MDQ',
+    name: 'MDQ',
+    measures: 'Past periods of elevated or irritable mood (bipolar-related experiences)',
+    instructions:
+      'Check the answer that best applies to you. Please answer each question as best you can.\n\n1. Has there ever been a period of time when you were not your usual self and…',
+    options: yesNo,
+    items: [
+      '…you felt so good or so hyper that other people thought you were not your normal self or you were so hyper that you got into trouble?',
+      '…you were so irritable that you shouted at people or started fights or arguments?',
+      '…you felt much more self-confident than usual?',
+      '…you got much less sleep than usual and found you didn’t really miss it?',
+      '…you were much more talkative or spoke faster than usual?',
+      '…thoughts raced through your head or you couldn’t slow your mind down?',
+      '…you were so easily distracted by things around you that you had trouble concentrating or staying on track?',
+      '…you had much more energy than usual?',
+      '…you were much more active or did many more things than usual?',
+      '…you were much more social or outgoing than usual, for example, you telephoned friends in the middle of the night?',
+      '…you were much more interested in sex than usual?',
+      '…you did things that were unusual for you or that other people might have thought were excessive, foolish, or risky?',
+      '…spending money got you or your family in trouble?',
+      '2. If you checked YES to more than one of the above, have several of these ever happened during the same period of time? Please check 1 response only.',
+      '3. How much of a problem did any of these cause you — like being able to work; having family, money, or legal troubles; getting into arguments or fights? Please check 1 response only.',
+      '4. Have any of your blood relatives (ie, children, siblings, parents, grandparents, aunts, uncles) had manic-depressive illness or bipolar disorder?',
+      '5. Has a health professional ever told you that you have manic-depressive illness or bipolar disorder?',
+    ],
+    itemOptions: {
+      14: [
+        { value: 0, label: 'No problem' },
+        { value: 1, label: 'Minor problem' },
+        { value: 2, label: 'Moderate problem' },
+        { value: 3, label: 'Serious problem' },
+      ],
+    },
+    note:
+      'This questionnaire should be used as a starting point. It is not a substitute for a full medical evaluation. Bipolar disorder is a complex illness, and an accurate, thorough diagnosis can only be made through a personal evaluation by your doctor.',
   },
 };
