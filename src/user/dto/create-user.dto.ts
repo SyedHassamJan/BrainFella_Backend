@@ -1,8 +1,11 @@
-import { IsString, IsEmail, IsOptional, IsIn } from 'class-validator';
+import { IsString, IsEmail, IsOptional, IsIn, Length } from 'class-validator';
 import { Role } from 'src/types/enums';
 
-/** Roles anyone may sign up as. Admins and guardians are never self-registered. */
-export const SELF_SIGNUP_ROLES = [Role.PATIENT, Role.THERAPIST] as const;
+/**
+ * Roles anyone may sign up as. Admins are never self-registered; a GUARDIAN
+ * account additionally needs a valid invite code from a patient.
+ */
+export const SELF_SIGNUP_ROLES = [Role.PATIENT, Role.THERAPIST, Role.GUARDIAN] as const;
 
 export class CreateUserDto {
   @IsString()
@@ -19,4 +22,10 @@ export class CreateUserDto {
   @IsOptional()
   @IsIn(SELF_SIGNUP_ROLES)
   role?: (typeof SELF_SIGNUP_ROLES)[number];
+
+  /** Required when role is GUARDIAN: the code the patient shared. */
+  @IsOptional()
+  @IsString()
+  @Length(6, 20)
+  inviteCode?: string;
 }

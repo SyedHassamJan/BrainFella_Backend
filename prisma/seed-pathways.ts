@@ -7,6 +7,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { PATHWAY_ACTIVITIES } from '../src/cbt/pathway-activities';
+import { ACTIVITY_UR } from '../src/cbt/pathway-activities-ur';
 
 async function main() {
   const prisma = new PrismaClient();
@@ -22,6 +23,7 @@ async function main() {
         pathway: a.pathway,
         fields: a.fields as object[],
         safetyNote: a.safetyNote,
+        translations: ACTIVITY_UR[a.slug] ? { ur: { ...ACTIVITY_UR[a.slug], status: 'DRAFT' } } : undefined,
         isActive: true,
       };
       // reviewStatus is only set on create, so a clinician's approval is never overwritten by a re-run.

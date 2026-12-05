@@ -25,3 +25,11 @@ export class SubmitPathwayDto {
   @Type(() => PathwayAnswerDto)
   answers: PathwayAnswerDto[];
 }
+
+export class ReviewPathwayDto {
+  /** Optional note for the patient and the record (e.g. "Discussed in session; booked follow-up"). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
+}

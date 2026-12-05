@@ -16,6 +16,7 @@ describe('TherapistConnectionService', () => {
         findUnique: jest.fn().mockImplementation(async () => row),
         upsert: jest.fn().mockImplementation(async ({ create, update }) => (row = row ? { ...row, ...update } : { ...create })),
       },
+      consent: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), create: jest.fn().mockResolvedValue({}) },
     };
     notifications = { createNotification: jest.fn().mockResolvedValue({}) };
     service = new TherapistConnectionService(prisma, notifications as any);

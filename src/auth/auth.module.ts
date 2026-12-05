@@ -11,6 +11,7 @@ import refreshConfig from './config/refresh.config';
 import { RefreshStrategy } from './strategies/refresh-token.strategy';
 import goggleOauthConfig from './config/goggle-oauth.config';
 import { GoogleStrategy } from './strategies/goggle.strategy';
+import { GuardianModule } from 'src/guardian/guardian.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { GoogleStrategy } from './strategies/goggle.strategy';
     ConfigModule.forFeature(jwtConfig),
     ConfigModule.forFeature(refreshConfig),
     ConfigModule.forFeature(goggleOauthConfig),
+    GuardianModule,
   ],
   controllers: [AuthController],
   providers: [

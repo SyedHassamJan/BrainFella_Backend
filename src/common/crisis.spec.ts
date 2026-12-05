@@ -14,6 +14,15 @@ describe('containsCrisisKeywords (harm to others, misspellings, shorthand)', () 
     'gonna stab him tomorrow',
     'I want to beat her up',
     'I will shoot them',
+    // third person, as a guardian writes it
+    'She said she wants to kill herself',
+    'he has been cutting himself',
+    'they talked about ending their life',
+    'he wants to die',
+    // Urdu / Roman Urdu
+    'میں مرنا چاہتا ہوں',
+    'kabhi kabhi khudkushi ka sochta hoon',
+    'main marna chahti hoon',
   ])('flags "%s"', (text) => {
     expect(containsCrisisKeywords(text)).toBe(true);
   });

@@ -5,6 +5,7 @@ import { containsCrisisKeywords } from 'src/common/crisis';
 import { detectTextEmotion } from 'src/common/huggingface';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
 import { CreateMoodDto } from './dto/create-mood.dto';
+import { SLEEP_NOTICE, SLEEP_SHORT_HOURS, SLEEP_WINDOW_DAYS, shouldFlagSleep } from './sleep-rule';
 
 export const MOOD_CRISIS_SUPPORT =
   'We noticed you may be going through a very difficult time. You are not alone — please reach out to the Umang helpline now: 0317-4288665, or book a session with a therapist on BrainHealth.';
@@ -37,7 +38,8 @@ export class MoodService {
       },
     });
 
-    if (!isCrisis) return log;
+    const sleepNotice = await this.checkSleep(userId, dto.sleepHours);
+    if (!isCrisis) return { ...log, ...(sleepNotice && { sleepNotice }) };
 
     await this.notificationService.createNotification(
       userId,
@@ -46,7 +48,17 @@ export class MoodService {
       'CRISIS_DETECTED',
     );
     await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'mood');
-    return { ...log, crisisSupport: MOOD_CRISIS_SUPPORT };
+    return { ...log, crisisSupport: MOOD_CRISIS_SUPPORT, ...(sleepNotice && { sleepNotice }) };
+  }
+
+  /** Flags repeated short sleep for human review (rule in sleep-rule.ts). Returns the patient-facing notice, or null. */
+  private async checkSleep(userId: string, sleepHours?: number): Promise<string | null> {
+    if (sleepHours === undefined || sleepHours === null || sleepHours >= SLEEP_SHORT_HOURS) return null;
+    const since = new Date(Date.now() - SLEEP_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const logs = await this.prisma.moodLog.findMany({ where: { userId, loggedAt: { gte: since } }, select: { sleepHours: true } });
+    if (!shouldFlagSleep(logs.map((l) => l.sleepHours))) return null;
+    await this.notificationService.notifySleepConcern(userId);
+    return SLEEP_NOTICE;
   }
 
   async getMyLogs(userId: string, from?: string, to?: string) {

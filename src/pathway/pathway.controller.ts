@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, ParseEnumPipe, Post, Query, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseEnumPipe, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Pathway, Role } from 'src/types/enums';
 import { PathwayService } from './pathway.service';
-import { SubmitPathwayDto } from './dto/submit-pathway.dto';
+import { ReviewPathwayDto, SubmitPathwayDto } from './dto/submit-pathway.dto';
 
 const pathwayPipe = new ParseEnumPipe(Pathway);
 
@@ -45,6 +45,13 @@ export class PathwayController {
   @Get('patient/:patientId/assessments/:id/summary')
   getPatientSummary(@Request() req, @Param('patientId') patientId: string, @Param('id') id: string) {
     return this.pathwayService.getPatientSummary(req.user.id, patientId, id);
+  }
+
+  @Roles(Role.THERAPIST)
+  @UseGuards(RolesGuard)
+  @Patch('patient/:patientId/assessments/:id/review')
+  review(@Request() req, @Param('patientId') patientId: string, @Param('id') id: string, @Body() dto: ReviewPathwayDto) {
+    return this.pathwayService.reviewAssessment(req.user.id, patientId, id, dto.note);
   }
 
   /** The fixed questions for a pathway (same for everyone; also used for the clinician review pack). */

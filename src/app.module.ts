@@ -18,6 +18,8 @@ import { AdminModule } from './admin/admin.module';
 import { QuestionnaireModule } from './questionnaire/questionnaire.module';
 import { ScreeningModule } from './screening/screening.module';
 import { PathwayModule } from './pathway/pathway.module';
+import { GuardianModule } from './guardian/guardian.module';
+import { AuditModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -43,6 +45,9 @@ import { PathwayModule } from './pathway/pathway.module';
     QuestionnaireModule,
     ScreeningModule,
     PathwayModule,
+    GuardianModule,
+    // Global access log (APP_INTERCEPTOR) + patient privacy view + admin log
+    AuditModule,
   ],
   controllers: [AppController],
   providers: [AppService],

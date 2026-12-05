@@ -1,3 +1,4 @@
+import { recordConsent } from 'src/common/consent';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationService } from 'src/notification/notification.service';
@@ -67,6 +68,16 @@ export class TherapistConnectionService {
       create: { patientId, therapistId, sharedAt },
       update: { sharedAt },
     });
+    // Only a real change is a new consent decision (repeating "share" is not).
+    if (share !== !!existing?.sharedAt) {
+      await recordConsent(this.prisma, {
+        patientId,
+        type: 'THERAPIST_SHARING',
+        subjectId: therapistId,
+        granted: share,
+        scope: { categories: ['journal', 'check-ins', 'screening', 'questionnaires', 'reports', 'pathways', 'activities', 'erp'] },
+      });
+    }
     if (share && !existing?.sharedAt) {
       await this.notifications.createNotification(
         therapistId,

@@ -35,7 +35,9 @@ journal/      ← AI emotion detection, crisis detection
 mood/         ← mood logs, 7-day insights
 chatbot/      ← Groq (gpt-oss-120b) sessions + HuggingFace emotion
 cbt/          ← CBT exercise library + completions; structured pathway activities (field definitions, repeatable entries) and ERP plans (therapist-written)
-pathway/      ← OCD + bipolar guided questions, rule-based next step, labelled summaries (no AI, no scores)
+pathway/      ← OCD + bipolar guided questions, rule-based next step, labelled summaries (no AI, no scores), clinician review, Urdu display text
+guardian/     ← guardian invite codes, sharing permissions, guardian view, observations
+audit/        ← global AuditInterceptor (access log), /privacy/my, /admin/audit-logs
 report/       ← cron-generated weekly reports → email
 admin/        ← platform stats, user management, crisis events
 notification/ ← global in-app notifications (injected everywhere)

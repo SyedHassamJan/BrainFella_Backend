@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -13,6 +14,7 @@ import refreshConfig from './config/refresh.config';
 import type { ConfigType } from '@nestjs/config';
 import { Role } from 'src/types/enums';
 import { assertRealisticEmail } from 'src/common/email-check';
+import { GuardianService } from 'src/guardian/guardian.service';
 
 @Injectable()
 export class AuthService {
@@ -21,13 +23,24 @@ export class AuthService {
     private readonly jwtService: JwtService,
     @Inject(refreshConfig.KEY)
     private refreshTokenConfig: ConfigType<typeof refreshConfig>,
+    private readonly guardianService: GuardianService,
   ) {}
 
   async registerUser(createUserDto: CreateUserDto) {
     const user = await this.userService.findByEmail(createUserDto.email);
     if (user) throw new ConflictException('User already exists!');
     await assertRealisticEmail(createUserDto.email);
-    return this.userService.create(createUserDto);
+    const { inviteCode, ...data } = createUserDto;
+    // A guardian account only exists because a patient invited this person:
+    // the code is checked before the account is created and linked right after.
+    if (data.role === Role.GUARDIAN) {
+      if (!inviteCode) throw new BadRequestException('A guardian account needs the invite code from the person who invited you');
+      await this.guardianService.findValidInvite(inviteCode);
+      const created = await this.userService.create(data);
+      await this.guardianService.acceptInvite(created.id, inviteCode);
+      return created;
+    }
+    return this.userService.create(data);
   }
 
   async validateLocalUser(

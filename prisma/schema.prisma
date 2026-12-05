@@ -113,6 +113,11 @@ model User {
   activityEntries         ActivityEntry[]
   erpPlansAsPatient       ErpPlan[]               @relation("ErpPatient")
   erpPlansAsTherapist     ErpPlan[]               @relation("ErpTherapist")
+  guardianOf              GuardianLink[]          @relation("GuardianAccount")
+  observationsAbout       GuardianObservation[]   @relation("ObservedPatient")
+  observationsWritten     GuardianObservation[]   @relation("ObservingGuardian")
+  consents                Consent[]
+  pathwaysReviewed        PathwayAssessment[]     @relation("PathwayReviewer")
 
   @@map("users")
 }
@@ -200,17 +205,27 @@ model TherapistDocument {
 }
 
 model GuardianLink {
-  id            String   @id @default(uuid())
-  patientId     String   @unique
-  guardianEmail String
-  guardianName  String?
-  guardianPhone String?
-  relationship  String?
-  isConfirmed   Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  id              String    @id @default(uuid())
+  patientId       String    @unique
+  guardianEmail   String
+  guardianName    String?
+  guardianPhone   String?
+  relationship    String?
+  isConfirmed     Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  /// The guardian's own BrainHealth account, set when they accept the patient's invite code.
+  guardianUserId  String?
+  /// One-time code the patient gives the guardian (stored uppercase); cleared once accepted.
+  inviteCode      String?   @unique
+  inviteExpiresAt DateTime?
+  acceptedAt      DateTime?
+  /// What the patient lets the guardian see (src/guardian/guardian-permissions.ts). Empty = nothing.
+  permissions     String[]  @default([])
 
-  patient User @relation("PatientGuardian", fields: [patientId], references: [id], onDelete: Cascade)
+  patient  User  @relation("PatientGuardian", fields: [patientId], references: [id], onDelete: Cascade)
+  guardian User? @relation("GuardianAccount", fields: [guardianUserId], references: [id], onDelete: SetNull)
 
+  @@index([guardianUserId])
   @@map("guardian_links")
 }
 
@@ -318,6 +333,8 @@ model CbtExercise {
   safetyNote   String?
   /// "DRAFT" until a qualified clinician has reviewed the wording, then "CLINICIAN_REVIEWED".
   reviewStatus String   @default("DRAFT")
+  /// Other-language text for display only, e.g. {"ur": {"title", "description", "safetyNote"}}. Answers stay keyed to the English fields.
+  translations Json?
 
   completions ExerciseCompletion[]
   entries     ActivityEntry[]
@@ -467,20 +484,84 @@ model ActivityEntry {
 
 /// A guided-question session for a pathway. Answers are the patient's own words (PATIENT_REPORTED).
 model PathwayAssessment {
-  id         String   @id @default(uuid())
-  userId     String
-  pathway    Pathway
+  id           String    @id @default(uuid())
+  userId       String
+  pathway      Pathway
   /// [{questionId, answer}] — a skipped question is absent, never filled in.
-  answers    Json
-  safetyFlag Boolean  @default(false)
+  answers      Json
+  safetyFlag   Boolean   @default(false)
   /// information | routine_assessment | prompt_assessment | urgent_support
-  nextStep   String
-  createdAt  DateTime @default(now())
+  nextStep     String
+  createdAt    DateTime  @default(now())
+  /// PENDING until a linked clinician marks it REVIEWED (with an optional note).
+  reviewStatus String    @default("PENDING")
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNote   String?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("PathwayReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
   @@map("pathway_assessments")
+}
+
+/// Something a guardian noticed (observable only). Labelled guardian-reported; never treated as the patient's own report.
+model GuardianObservation {
+  id          String   @id @default(uuid())
+  patientId   String
+  guardianId  String
+  /// SLEEP | DAILY_FUNCTIONING | ACTIVITY | MOOD_BEHAVIOUR | OTHER
+  category    String
+  description String
+  observedOn  DateTime
+  isCrisis    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  patient  User @relation("ObservedPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  guardian User @relation("ObservingGuardian", fields: [guardianId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, createdAt])
+  @@map("guardian_observations")
+}
+
+/// A record of what the patient agreed to share and with whom. Never edited: a change revokes the old row and adds a new one.
+model Consent {
+  id          String    @id @default(uuid())
+  patientId   String
+  /// GUARDIAN_SHARING | THERAPIST_SHARING
+  consentType String
+  /// The guardian or therapist the consent is for.
+  subjectId   String?
+  scope       Json
+  version     String
+  grantedAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  patient User @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, grantedAt])
+  @@map("consents")
+}
+
+/// Who accessed or changed whose data. Written by the global AuditInterceptor; append-only.
+model AuditLog {
+  id            String   @id @default(uuid())
+  actorId       String?
+  actorRole     String?
+  /// e.g. "GET /pathway/patient/:patientId/assessments"
+  action        String
+  resourceType  String
+  /// The patient whose data it was, when there is one.
+  subjectUserId String?
+  /// "allowed" or "denied"
+  outcome       String
+  statusCode    Int?
+  createdAt     DateTime @default(now())
+
+  @@index([subjectUserId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
 }
 
 /// An exposure and response prevention plan. Written by a linked therapist only; the app never designs exposure tasks.

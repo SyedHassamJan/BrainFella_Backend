@@ -2,9 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService, escapeHtml } from 'src/common/mail.service';
 import { linkedTherapistIds } from 'src/common/patient-access';
+import { SLEEP_ALERT_WINDOW_MS } from 'src/mood/sleep-rule';
 
 /** Where a crisis signal came from (used only to word the alert; no content is shared). */
-export type CrisisSource = 'journal' | 'chat' | 'screening' | 'questionnaire' | 'mood' | 'pathway' | 'activity';
+export type CrisisSource = 'journal' | 'chat' | 'screening' | 'questionnaire' | 'mood' | 'pathway' | 'activity' | 'guardian';
 
 const SOURCE_LABEL: Record<CrisisSource, string> = {
   journal: 'a journal entry',
@@ -14,6 +15,7 @@ const SOURCE_LABEL: Record<CrisisSource, string> = {
   mood: 'a mood check-in',
   pathway: 'guided support questions',
   activity: 'a self-help activity',
+  guardian: 'an observation by their guardian',
 };
 
 /**
@@ -145,6 +147,48 @@ export class NotificationService {
       // This runs unawaited, so nothing may escape as an unhandled rejection.
       this.logger.error(`crisis alert email failed: ${(e as Error).message}`);
       return false;
+    }
+  }
+
+  /**
+   * Sleep-change flag (see src/mood/sleep-rule.ts): asks the patient's linked
+   * therapists, and their guardian if the patient shares check-ins with them,
+   * to check in. Numbers only, never notes. At most once per recipient per
+   * patient per week. Never throws.
+   */
+  async notifySleepConcern(patientId: string, now: Date = new Date()): Promise<number> {
+    try {
+      const [therapists, link, patient] = await Promise.all([
+        linkedTherapistIds(this.prisma, patientId),
+        this.prisma.guardianLink.findUnique({ where: { patientId }, select: { guardianUserId: true, permissions: true } }),
+        this.prisma.user.findUnique({ where: { id: patientId }, select: { name: true } }),
+      ]);
+      const name = patient?.name?.trim() || 'Someone you support';
+      const recipients: { id: string; message: string }[] = therapists.map((id) => ({
+        id,
+        message: `${name} logged less than 5 hours of sleep on 3 or more check-ins in the past week. Sleep changes can matter, especially for bipolar-related concerns; please consider checking in. This is a tracking flag, not a diagnosis.`,
+      }));
+      if (link?.guardianUserId && link.permissions.includes('MOOD_SLEEP')) {
+        recipients.push({
+          id: link.guardianUserId,
+          message: `${name} logged very little sleep several times this week. You may want to check in with them kindly. This is not a diagnosis.`,
+        });
+      }
+      const since = new Date(now.getTime() - SLEEP_ALERT_WINDOW_MS);
+      let sent = 0;
+      for (const r of recipients) {
+        const recent = await this.prisma.notification.findFirst({
+          where: { userId: r.id, type: 'SLEEP_ALERT', relatedUserId: patientId, createdAt: { gte: since } },
+          select: { id: true },
+        });
+        if (recent) continue;
+        await this.createNotification(r.id, 'Sleep change to review', r.message, 'SLEEP_ALERT', patientId);
+        sent += 1;
+      }
+      return sent;
+    } catch (e) {
+      this.logger.error(`could not send sleep alert for patient ${patientId}: ${(e as Error).message}`);
+      return 0;
     }
   }
 
