@@ -18,6 +18,7 @@ describe('AssessmentService', () => {
   beforeEach(() => {
     prisma = {
       questionnaireResponse: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findUnique: jest.fn().mockResolvedValue({ cameraAnalysisEnabled: true }) },
       riskAssessment: {
         create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'ra1', ...data })),
         findMany: jest.fn().mockResolvedValue([]),
@@ -27,6 +28,18 @@ describe('AssessmentService', () => {
     };
     signals = { getRecent: jest.fn().mockResolvedValue([]) };
     service = new AssessmentService(prisma, new FusionService(), signals as any);
+  });
+
+  it('passes the camera setting to the fusion layer: off means facial carries no weight', async () => {
+    prisma.questionnaireResponse.findMany.mockResolvedValue([phq9Row(12)]);
+    prisma.user.findUnique.mockResolvedValue({ cameraAnalysisEnabled: false });
+    signals.getRecent.mockResolvedValue([
+      { modality: 'FACIAL', createdAt: new Date(), payload: { emotionScores: { sad: 0.95 }, eyeContact: true, headPose: { yaw: 0, pitch: 0, roll: 0 } } },
+    ]);
+    const r = await service.assess('u1');
+    expect(r.inputsUsed).toEqual(['questionnaire']);
+    expect(r.breakdown.disabledSources).toEqual(['facial']);
+    expect(prisma.user.findUnique.mock.calls[0][0].where.id).toBe('u1');
   });
 
   it('scopes every read to the requesting user', async () => {

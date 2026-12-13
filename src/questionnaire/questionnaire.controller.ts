@@ -33,6 +33,14 @@ export class QuestionnaireController {
     return this.questionnaireService.getMyHistory(req.user.id, type);
   }
 
+  /** One instrument's results over time (same scoring version only), oldest first. */
+  @Roles(Role.PATIENT)
+  @UseGuards(RolesGuard)
+  @Get('trend/:type')
+  getMyTrend(@Request() req, @Param('type', new ParseEnumPipe(QuestionnaireType)) type: QuestionnaireType) {
+    return this.questionnaireService.getTrend(req.user.id, type);
+  }
+
   @Roles(Role.THERAPIST)
   @UseGuards(RolesGuard)
   @Get('history/:userId')
@@ -66,6 +74,6 @@ export class QuestionnaireController {
     type: QuestionnaireType,
     @Body() dto: SubmitQuestionnaireDto,
   ) {
-    return this.questionnaireService.submit(req.user.id, type, dto.answers);
+    return this.questionnaireService.submit(req.user.id, type, dto.answers, dto.assisted === true);
   }
 }

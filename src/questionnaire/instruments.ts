@@ -12,6 +12,13 @@ import { QuestionnaireType } from 'src/types/enums';
  *  - MDQ:     Hirschfeld et al. (2000), Am J Psychiatry 157:1873-1875. Wording
  *             and scoring copied from the OHSU / CMS quality-measure reprint
  *             ("Adapted from Hirschfeld R, Williams J, Spitzer RL, et al.").
+ *  - PQ-16:   Ising et al. (2012), Schizophrenia Bulletin 38(6):1288-1296.
+ *  - HCL-32:  Angst et al. (2005), J Affect Disord 88(2):217-233.
+ *
+ * PQ-16 and HCL-32 (added 2026-12-13): `wordingCheck` is set because their item
+ * text here has not yet been compared line by line with the published English
+ * form. Check it (Clinician_Review_Pack.md) and then remove the flag; bump
+ * SCORING_VERSION if any wording changes.
  */
 export interface AnswerOption {
   value: number;
@@ -30,6 +37,8 @@ export interface InstrumentDefinition {
   itemOptions?: Record<number, AnswerOption[]>;
   /** Text the published form prints alongside the items (shown to the user verbatim). */
   note?: string;
+  /** Set while the item text still has to be checked against the published form. */
+  wordingCheck?: 'PENDING';
 }
 
 /** Answer options for item `index` of an instrument. */
@@ -50,6 +59,22 @@ const frequency2Weeks = [
   { value: 1, label: 'Several days' },
   { value: 2, label: 'More than half the days' },
   { value: 3, label: 'Nearly every day' },
+];
+
+/**
+ * Version of each instrument's item text + scoring rules as implemented here.
+ * Stored on every response; bump it when the wording or scoring changes, so
+ * results are only compared with results from the same version (report §8.3).
+ */
+export const SCORING_VERSION: Record<QuestionnaireType, string> = { PHQ9: '1', GAD7: '1', OCIR: '1', DASS21: '1', MDQ: '1', PQ16: '1', HCL32: '1' };
+
+/** PQ-16: "false", or "true" plus how much distress it caused. Value 0 = false; 1-4 = true with distress none..severe. */
+const PQ16_OPTIONS: AnswerOption[] = [
+  { value: 0, label: 'False' },
+  { value: 1, label: 'True: no distress' },
+  { value: 2, label: 'True: mild distress' },
+  { value: 3, label: 'True: moderate distress' },
+  { value: 4, label: 'True: severe distress' },
 ];
 
 export const INSTRUMENTS: Record<QuestionnaireType, InstrumentDefinition> = {
@@ -199,5 +224,77 @@ export const INSTRUMENTS: Record<QuestionnaireType, InstrumentDefinition> = {
     },
     note:
       'This questionnaire should be used as a starting point. It is not a substitute for a full medical evaluation. Bipolar disorder is a complex illness, and an accurate, thorough diagnosis can only be made through a personal evaluation by your doctor.',
+  },
+  PQ16: {
+    type: 'PQ16',
+    name: 'PQ-16',
+    measures: 'Unusual experiences over the past month (a screen for whether a further assessment may help)',
+    instructions:
+      'Please read each statement and indicate whether it was true or false for you during the past month. If it was true, also say how much distress it caused you.',
+    options: PQ16_OPTIONS,
+    items: [
+      'I feel uninterested in the things I used to enjoy.',
+      'I often seem to live through events exactly as they happened before (déjà vu).',
+      'I sometimes smell or taste things that other people can’t smell or taste.',
+      'I often hear unusual sounds like banging, clicking, hissing, clapping or ringing in my ears.',
+      'I have been confused at times whether something I experienced was real or imaginary.',
+      'When I look at a person, or look at myself in a mirror, I have seen the face change right in front of me.',
+      'I get extremely anxious when meeting people for the first time.',
+      'I have seen things that other people apparently can’t see.',
+      'My thoughts are sometimes so strong that I can almost hear them.',
+      'I sometimes see special meanings in advertisements, shop windows, or in the way things are arranged around me.',
+      'Sometimes I have felt that I’m not in control of my own ideas or thoughts.',
+      'Sometimes I feel suddenly distracted by distant sounds that I am not normally aware of.',
+      'I have heard things other people can’t hear like voices of people whispering or talking.',
+      'I often feel that others have it in for me.',
+      'I have had the sense that some person or force is around me, even though I could not see anyone.',
+      'I feel that parts of my body have changed in some way, or that parts of my body are working differently than before.',
+    ],
+    note: 'These experiences are common and have many causes, such as stress, lack of sleep, illness or substances. This is a screening questionnaire, not a diagnosis.',
+    wordingCheck: 'PENDING',
+  },
+  HCL32: {
+    type: 'HCL32',
+    name: 'HCL-32',
+    measures: 'Past "high" periods of raised mood or energy (hypomanic symptoms)',
+    instructions:
+      'Please try to remember a period when you were in a "high" state. How did you feel then? Please answer all these statements independently of your present condition.\n\nIn such a state:',
+    options: yesNo,
+    items: [
+      'I need less sleep',
+      'I feel more energetic and more active',
+      'I am more self-confident',
+      'I enjoy my work more',
+      'I am more sociable (make more phone calls, go out more)',
+      'I want to travel and/or do travel more',
+      'I tend to drive faster or take more risks when driving',
+      'I spend more money/too much money',
+      'I take more risks in my daily life (in my work and/or other activities)',
+      'I am physically more active (sport etc.)',
+      'I plan more activities or projects',
+      'I have more ideas, I am more creative',
+      'I am less shy or inhibited',
+      'I wear more colourful and more extravagant clothes/make-up',
+      'I want to meet or actually do meet more people',
+      'I am more interested in sex, and/or have increased sexual desire',
+      'I am more flirtatious and/or am more sexually active',
+      'I talk more',
+      'I think faster',
+      'I make more jokes or puns when I am talking',
+      'I am more easily distracted',
+      'I engage in lots of new things',
+      'My thoughts jump from topic to topic',
+      'I do things more quickly and/or more easily',
+      'I am more impatient and/or get irritable more easily',
+      'I can be exhausting or irritating for others',
+      'I get into more quarrels',
+      'My mood is higher, more optimistic',
+      'I drink more coffee',
+      'I smoke more cigarettes',
+      'I drink more alcohol',
+      'I take more drugs (sedatives, anti-anxiety pills, stimulants …)',
+    ],
+    note: 'A high score suggests a professional assessment may help. It is not a diagnosis of bipolar disorder.',
+    wordingCheck: 'PENDING',
   },
 };

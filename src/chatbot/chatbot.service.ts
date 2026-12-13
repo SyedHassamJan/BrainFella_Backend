@@ -9,6 +9,9 @@ import { SendMessageDto } from './dto/send-message.dto';
 import { EmotionLabel } from 'src/types/enums';
 import { containsCrisisKeywords } from 'src/common/crisis';
 import { groqChat, type GroqMessage } from 'src/common/groq';
+import { Pathway } from 'src/types/enums';
+import { PATHWAYS } from 'src/pathway/pathway-content';
+import { buildSystemPrompt } from './chatbot-guidelines';
 import {
   DEFAULT_EMOTION_MODEL,
   hfModelUrl,
@@ -25,10 +28,10 @@ export class ChatbotService {
     private readonly notificationService: NotificationService,
   ) {}
 
-  async startSession(userId: string) {
-    return this.prisma.chatSession.create({
-      data: { userId, title: `Session ${new Date().toLocaleDateString()}` },
-    });
+  /** A chat can be tied to a support pathway: the assistant then asks that pathway's neutral questions. */
+  async startSession(userId: string, pathway?: Pathway) {
+    const title = pathway ? `Talking about ${PATHWAYS[pathway].name.toLowerCase()}` : `Session ${new Date().toLocaleDateString()}`;
+    return this.prisma.chatSession.create({ data: { userId, title, pathway: pathway ?? null } });
   }
 
   async getMySessions(userId: string) {
@@ -116,19 +119,12 @@ export class ChatbotService {
     });
     const history = recent.reverse();
 
-    const systemPrompt = `You are BrainHealth's compassionate AI mental health companion designed for Pakistani students and young adults.
-
-Current user emotion detected: ${emotion} (confidence: ${Math.round(score * 100)}%)
-
-Guidelines:
-- Be warm, empathetic, and non-judgmental
-- Suggest relevant CBT (Cognitive Behavioral Therapy) techniques when appropriate
-- NEVER diagnose mental health conditions
-- If the user seems distressed or anxious, gently suggest booking a session with a verified therapist on the BrainHealth platform
-- Respond in a conversational, supportive tone
-- Keep responses concise (3-4 sentences max)
-- If user mentions crisis thoughts: immediately share the Umang helpline: 0317-4288665
-- You support: anxiety, stress, depression, academic pressure, relationship issues, and general mental wellness`;
+    const systemPrompt = buildSystemPrompt({
+      // The fallback label (model unavailable) carries no information: leave it out.
+      emotion: score > 0 && score !== 0.5 ? emotion : null,
+      emotionScore: score,
+      pathway: session.pathway,
+    });
 
     const messages: GroqMessage[] = [
       { role: 'system', content: systemPrompt },

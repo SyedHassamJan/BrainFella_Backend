@@ -31,14 +31,27 @@ describe('pathway rules', () => {
     });
   });
 
+  it('keeps "voice" only on answers that have text, and drops unknown input modes', () => {
+    const clean = cleanAnswers('OCD', [
+      { questionId: 'ocd-resist', text: 'I feel tense', inputMode: 'voice' },
+      { questionId: 'ocd-intrusive', choice: 'Yes', inputMode: 'voice' },
+      { questionId: 'ocd-onset', text: 'last year', inputMode: 'telepathy' as any },
+    ]);
+    expect(clean).toEqual([
+      { questionId: 'ocd-intrusive', choice: 'Yes' },
+      { questionId: 'ocd-resist', text: 'I feel tense', inputMode: 'voice' },
+      { questionId: 'ocd-onset', text: 'last year' },
+    ]);
+  });
+
   describe('routeAnswers', () => {
     it('sends a "Yes" to the safety question to urgent support, whatever else was said', () => {
       const r = routeAnswers('OCD', [{ questionId: SAFETY_QUESTION.id, choice: 'Yes' }]);
       expect(r).toEqual({ safetyFlag: true, safetyReason: 'safety_question', nextStep: 'urgent_support' });
     });
-    it('flags crisis words in any free text, on both pathways', () => {
-      for (const p of ['OCD', 'BIPOLAR'] as const) {
-        const textQ = PATHWAYS[p].questions.find((q) => q.kind === 'text')!;
+    it('flags crisis words in any free text, on every pathway', () => {
+      for (const p of ['OCD', 'BIPOLAR', 'PSYCHOSIS'] as const) {
+        const textQ = PATHWAYS[p].questions.find((q) => q.kind === 'text') ?? PATHWAYS[p].questions[0];
         const r = routeAnswers(p, [{ questionId: textQ.id, text: 'sometimes I want to die' }]);
         expect(r.nextStep).toBe('urgent_support');
         expect(r.safetyReason).toBe('crisis_words');
@@ -57,6 +70,33 @@ describe('pathway rules', () => {
     it('suggests a routine assessment when core experiences are endorsed', () => {
       expect(routeAnswers('OCD', [{ questionId: 'ocd-time', choice: '1 to 3 hours' }]).nextStep).toBe('routine_assessment');
       expect(routeAnswers('BIPOLAR', [{ questionId: 'bp-sleep', choice: 'Yes' }]).nextStep).toBe('routine_assessment');
+    });
+    describe('psychosis-related experiences', () => {
+      it('never routes an endorsed experience lower than a prompt assessment', () => {
+        for (const id of ['psy-perception', 'psy-beliefs', 'psy-thinking']) {
+          expect(routeAnswers('PSYCHOSIS', [{ questionId: id, choice: 'Yes' }]).nextStep).toBe('prompt_assessment');
+        }
+      });
+      it('sends "I do not feel safe" to urgent support and flags it', () => {
+        expect(routeAnswers('PSYCHOSIS', [{ questionId: 'psy-safe-support', choice: 'I do not feel safe' }])).toEqual({
+          safetyFlag: true,
+          safetyReason: 'not_safe',
+          nextStep: 'urgent_support',
+        });
+      });
+      it('treats rapidly worsening, severe experiences as urgent (flagged for human follow-up)', () => {
+        const r = routeAnswers('PSYCHOSIS', [
+          { questionId: 'psy-perception', choice: 'Yes' },
+          { questionId: 'psy-impact', choice: 'Severely' },
+          { questionId: 'psy-change', choice: 'Becoming more frequent or intense' },
+        ]);
+        expect(r).toEqual({ safetyFlag: true, safetyReason: 'rapid_worsening', nextStep: 'urgent_support' });
+      });
+      it('suggests a routine assessment for worsening distress without an endorsed experience, information otherwise', () => {
+        expect(routeAnswers('PSYCHOSIS', [{ questionId: 'psy-change', choice: 'Becoming more frequent or intense' }]).nextStep).toBe('routine_assessment');
+        expect(routeAnswers('PSYCHOSIS', [{ questionId: 'psy-perception', choice: 'No' }]).nextStep).toBe('information');
+        expect(routeAnswers('PSYCHOSIS', []).nextStep).toBe('information');
+      });
     });
     it('gives information only when nothing is endorsed, including when everything is skipped', () => {
       expect(routeAnswers('OCD', []).nextStep).toBe('information');

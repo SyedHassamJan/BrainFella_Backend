@@ -9,7 +9,7 @@ import { ReviewPathwayDto, SubmitPathwayDto } from './dto/submit-pathway.dto';
 const pathwayPipe = new ParseEnumPipe(Pathway);
 
 /**
- * Disorder-specific support pathways (OCD, bipolar-related concerns): fixed
+ * Disorder-specific support pathways (OCD, bipolar-related, psychosis-related concerns): fixed
  * guided questions → rule-based next step → source-labelled summary.
  * Screening support only, never a diagnosis.
  */
@@ -64,6 +64,6 @@ export class PathwayController {
   @UseGuards(RolesGuard)
   @Post(':pathway/assessments')
   submit(@Request() req, @Param('pathway', pathwayPipe) pathway: Pathway, @Body() dto: SubmitPathwayDto) {
-    return this.pathwayService.submit(req.user.id, pathway, dto.answers);
+    return this.pathwayService.submit(req.user.id, pathway, dto.answers, dto.assisted ? 'PATIENT_ASSISTED_ENTRY' : 'PATIENT_REPORTED');
   }
 }

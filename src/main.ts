@@ -4,13 +4,16 @@ import { ValidationPipe } from '@nestjs/common';
 import { GlobalExceptionFilter } from './filters/http-exception.filter';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
+import helmet from 'helmet';
 
 async function bootstrap() {
   // Body parsers are registered by hand so that only the endpoints carrying
   // base64 media get a large limit (Express's default is 100 kB); everything
   // else keeps a small one. The route-specific parser must come first.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
-  app.use(['/screening/analyze-voice', '/screening/analyze-face', '/therapist/application'], json({ limit: '15mb' }));
+  // Security headers (HSTS, no-sniff, frame-ancestors, ...). CSP is relaxed only so the Swagger UI still loads.
+  app.use(helmet({ contentSecurityPolicy: process.env.NODE_ENV === 'production' ? undefined : false }));
+  app.use(['/screening/analyze-voice', '/screening/transcribe', '/screening/analyze-face', '/therapist/application'], json({ limit: '15mb' }));
   app.use(json());
   app.use(urlencoded({ extended: true }));
 

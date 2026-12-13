@@ -1,9 +1,9 @@
 import type { ActivityField } from './activity-fields';
 
 /**
- * Structured CBT self-help activities for the OCD and bipolar pathways, based on
- * "BrainHealth Disorder-Specific Research and Technical Implementation Report"
- * §4.3 (OCD) and §5.3 (bipolar). Seeded into `cbt_exercises` by
+ * Structured CBT self-help activities for the OCD, bipolar and psychosis-related
+ * pathways, based on "BrainHealth Disorder-Specific Research and Technical
+ * Implementation Report" §4.3 (OCD), §5.3 (bipolar) and §6.3 (psychosis). Seeded into `cbt_exercises` by
  * prisma/seed-pathways.ts (upsert by slug).
  *
  * Status: DRAFT. Every activity must be reviewed by a qualified clinician before
@@ -13,7 +13,7 @@ import type { ActivityField } from './activity-fields';
  */
 export interface PathwayActivity {
   slug: string;
-  pathway: 'OCD' | 'BIPOLAR';
+  pathway: 'OCD' | 'BIPOLAR' | 'PSYCHOSIS';
   title: string;
   description: string;
   category: string;
@@ -193,6 +193,107 @@ export const PATHWAY_ACTIVITIES: PathwayActivity[] = [
       { key: 'coping', label: 'Coping steps agreed with my clinician', kind: 'list', maxItems: 6 },
       { key: 'contacts', label: 'People to contact', kind: 'list', maxItems: 4 },
       { key: 'followUp', label: 'My next appointment or follow-up', kind: 'text' },
+    ],
+  },
+  // ---------------------------------------------------------- Psychosis
+  // Report §6.3 / §12.2: never insist an experience is unreal, never record a
+  // belief as fact, never tell anyone to confront, obey or engage with voices.
+  {
+    slug: 'psy-grounding',
+    pathway: 'PSYCHOSIS',
+    title: 'Grounding Exercise',
+    description: 'A short, simple way to come back to the present moment when things feel overwhelming, using what you can see, hear and feel around you.',
+    category: 'Psychosis',
+    steps: [
+      'Sit or stand somewhere comfortable and breathe slowly for a moment.',
+      'Name 5 things you can see, 4 you can touch, 3 you can hear, 2 you can smell and 1 you can taste.',
+      'Notice your feet on the floor. Go as slowly as you like and stop whenever you want.',
+    ],
+    duration: 5,
+    difficulty: 'beginner',
+    safetyNote: 'This is a way to ease distress for a moment. It does not mean your experiences are not real to you. If you feel unsafe, contact someone you trust or the Umang helpline (0317-4288665).',
+    fields: [
+      { key: 'see', label: 'Things I can see', kind: 'list', maxItems: 5, required: true },
+      { key: 'touch', label: 'Things I can touch', kind: 'list', maxItems: 4 },
+      { key: 'hear', label: 'Things I can hear', kind: 'list', maxItems: 3 },
+      { key: 'distressBefore', label: 'Distress before', ...DISTRESS },
+      { key: 'distressAfter', label: 'Distress after', ...DISTRESS },
+    ],
+  },
+  {
+    slug: 'psy-distress-log',
+    pathway: 'PSYCHOSIS',
+    title: 'Distress and Trigger Log',
+    description: 'Note when you felt distressed, how you slept, what was going on around you and what helped, so you and your clinician can spot patterns.',
+    category: 'Psychosis',
+    steps: ['Describe what was happening, not what it meant.', 'Short notes are fine. Fill it in whenever it helps.'],
+    duration: 5,
+    difficulty: 'beginner',
+    safetyNote: 'This log records how you felt and what was happening around you. It is not a record of whether an experience was true. Share it with your clinician if you can.',
+    fields: [
+      { key: 'situation', label: 'What was happening around me', kind: 'text', required: true, help: 'Where you were, who was there, what you were doing.' },
+      { key: 'distress', label: 'How distressed did I feel?', ...DISTRESS, required: true },
+      { key: 'sleep', label: 'Hours of sleep last night', kind: 'number', min: 0, max: 24 },
+      { key: 'stressors', label: 'Stresses around this time', kind: 'list', maxItems: 4, help: 'e.g. exams, family worries, little sleep, illness' },
+      { key: 'helped', label: 'What helped, even a little?', kind: 'longtext' },
+    ],
+  },
+  {
+    slug: 'psy-routine-planner',
+    pathway: 'PSYCHOSIS',
+    title: 'Daily Routine Planner',
+    description: 'Plan a simple, predictable day with regular sleep, meals, one activity and some time with people you trust.',
+    category: 'Psychosis',
+    steps: ['Keep the plan small and flexible.', 'Come back later and note how the day went. Changing the plan is fine.'],
+    duration: 5,
+    difficulty: 'beginner',
+    safetyNote: 'Keep plans realistic. A routine can help, but it is not a treatment on its own: keep in touch with your care team.',
+    fields: [
+      { key: 'wake', label: 'Wake-up time', kind: 'text', required: true, placeholder: 'e.g. 8:00' },
+      { key: 'bed', label: 'Bedtime', kind: 'text', placeholder: 'e.g. 23:00' },
+      { key: 'meals', label: 'Meal times', kind: 'list', maxItems: 3 },
+      { key: 'activity', label: 'One small activity for today', kind: 'text' },
+      { key: 'people', label: 'Someone I will see or talk to', kind: 'text' },
+      { key: 'howItWent', label: 'How did the day go?', kind: 'choice', options: ['Not yet', 'Mostly as planned', 'Partly', 'Not really'] },
+    ],
+  },
+  {
+    slug: 'psy-voices-coping',
+    pathway: 'PSYCHOSIS',
+    title: 'Coping-with-Voices Worksheet (clinician-agreed)',
+    description: 'If you hear voices or sounds others do not, write down how distressing they are and the coping strategies you agreed with your clinician.',
+    category: 'Psychosis',
+    steps: [
+      'Use this together with your clinician or care team where you can.',
+      'Write the coping strategies you agreed with them. BrainHealth does not suggest strategies of its own.',
+    ],
+    duration: 10,
+    difficulty: 'intermediate',
+    safetyNote: 'BrainHealth never tells you to confront, obey or argue with voices. Use only strategies agreed with your clinician. If a voice tells you to harm yourself or someone else, contact Umang (0317-4288665) or emergency services now.',
+    fields: [
+      { key: 'when', label: 'When it happened', kind: 'text', required: true },
+      { key: 'distress', label: 'How distressing was it?', ...DISTRESS, required: true },
+      { key: 'agreedStrategies', label: 'Coping strategies agreed with my clinician', kind: 'list', maxItems: 6, help: 'Copy them from your care plan.' },
+      { key: 'tried', label: 'Which did I try, and how did it go?', kind: 'longtext' },
+      { key: 'support', label: 'Who I can contact for support', kind: 'list', maxItems: 4 },
+    ],
+  },
+  {
+    slug: 'psy-support-plan',
+    pathway: 'PSYCHOSIS',
+    title: 'Support and Relapse Plan',
+    description: 'List your early warning signs, the people you trust and the professional routes to use if things start to change.',
+    category: 'Psychosis',
+    steps: ['Make this plan with your clinician or care team where possible.', 'Share it with someone you trust so they know how to help.'],
+    duration: 20,
+    difficulty: 'intermediate',
+    safetyNote: 'Develop this plan with your clinician or care team. Never start, stop or change medication without talking to the prescriber.',
+    fields: [
+      { key: 'earlySigns', label: 'My early warning signs', kind: 'list', maxItems: 6, required: true, help: 'e.g. sleeping badly, feeling suspicious, pulling away from people' },
+      { key: 'helps', label: 'What helps me', kind: 'list', maxItems: 6 },
+      { key: 'trusted', label: 'Trusted people (name and number)', kind: 'list', maxItems: 4 },
+      { key: 'professional', label: 'My clinician or care team contact', kind: 'text' },
+      { key: 'urgent', label: 'What I will do if I feel unsafe', kind: 'longtext', help: 'For example: call Umang (0317-4288665) or go to the nearest emergency department.' },
     ],
   },
 ];

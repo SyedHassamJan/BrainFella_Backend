@@ -32,4 +32,16 @@ describe('assertRealisticEmail', () => {
     await expect(assertRealisticEmail('a@gmail.com', jest.fn().mockRejectedValue(dnsError('ETIMEOUT')))).resolves.toBeUndefined();
     await expect(assertRealisticEmail('a@gmail.com', jest.fn().mockRejectedValue(dnsError('ECONNREFUSED')))).resolves.toBeUndefined();
   });
+
+  it('rejects obscene words in the domain or in the name, wherever they appear', async () => {
+    for (const e of ['doggiebomb@titties.com', 'a@sexyboy.net', 'a@my-pornsite.org', 'bigfuckboy@gmail.com', 'sexy.girl@gmail.com', 'x@abc.mailinator.com', 'big.dick@gmail.com', 'a@free-sex.org']) {
+      await expect(assertRealisticEmail(e, hasMx)).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('does not block ordinary words that merely contain a short one (Essex, Sussex, Titan, Dickinson)', async () => {
+    for (const e of ['student@essex.ac.uk', 'a@sussex.ac.uk', 'hello@titan.email', 'emily.dickinson@dickinson.edu', 'middlesex.fan@gmail.com', 'cocktailbar@outlook.com']) {
+      await expect(assertRealisticEmail(e, hasMx)).resolves.toBeUndefined();
+    }
+  });
 });

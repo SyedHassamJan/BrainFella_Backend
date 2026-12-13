@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 
 export class PathwayAnswerDto {
   @IsString()
@@ -15,6 +15,11 @@ export class PathwayAnswerDto {
   @IsString()
   @MaxLength(3000)
   text?: string;
+
+  /** 'voice' when the text was dictated and reviewed by the patient. */
+  @IsOptional()
+  @IsIn(['typed', 'voice'])
+  inputMode?: 'typed' | 'voice';
 }
 
 export class SubmitPathwayDto {
@@ -24,6 +29,11 @@ export class SubmitPathwayDto {
   @ValidateNested({ each: true })
   @Type(() => PathwayAnswerDto)
   answers: PathwayAnswerDto[];
+
+  /** True when someone the patient chose (e.g. their guardian) helped read or enter the patient's own answers. */
+  @IsOptional()
+  @IsBoolean()
+  assisted?: boolean;
 }
 
 export class ReviewPathwayDto {

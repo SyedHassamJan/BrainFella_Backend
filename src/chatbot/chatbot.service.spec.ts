@@ -61,7 +61,8 @@ describe('ChatbotService.sendMessage', () => {
     await send('the new one');
     const sent = groqCalls[0].messages;
     expect(sent[0].role).toBe('system');
-    expect(sent[0].content).toMatch(/emotion detected: sadness/);
+    expect(sent[0].content).toMatch(/labelled the latest message "sadness"/);
+    expect(sent[0].content).toMatch(/NEVER give medication advice/);
     expect(sent.slice(1)).toEqual([
       { role: 'user', content: 'older message' },
       { role: 'assistant', content: 'newer reply' },

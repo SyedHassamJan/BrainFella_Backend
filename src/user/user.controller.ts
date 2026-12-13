@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Patch,
   Post,
@@ -14,11 +15,36 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from 'src/types/enums';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { SetGuardianDto } from './dto/set-guardian.dto';
+import { AccountService } from './account.service';
+import { DeleteAccountDto, UpdatePreferencesDto } from './dto/account.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly accountService: AccountService,
+  ) {}
+
+  /** Privacy settings: currently the optional camera input. */
+  @Roles(Role.PATIENT)
+  @UseGuards(RolesGuard)
+  @Patch('preferences')
+  updatePreferences(@Request() req, @Body() dto: UpdatePreferencesDto) {
+    return this.accountService.setCameraAnalysis(req.user.id, dto.cameraAnalysisEnabled);
+  }
+
+  /** A copy of everything stored about the signed-in user (JSON). */
+  @Get('me/export')
+  exportMyData(@Request() req) {
+    return this.accountService.exportData(req.user.id);
+  }
+
+  /** Permanently delete the signed-in patient's or guardian's account. */
+  @Delete('me')
+  deleteMyAccount(@Request() req, @Body() dto: DeleteAccountDto) {
+    return this.accountService.deleteAccount(req.user.id, dto);
+  }
 
   @Get('profile')
   getProfile(@Request() req) {

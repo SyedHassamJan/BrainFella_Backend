@@ -278,4 +278,30 @@ describe('FusionService', () => {
     const r = run([q('PHQ9', 12, 1 * D), q('GAD7', 8, 2 * D)]);
     expect(r.breakdown.questionnairesUsed.map((x) => x.type)).toEqual(['PHQ9', 'GAD7']);
   });
+
+  describe('camera switched off (disabledSources: facial)', () => {
+    const inputs = { questionnaires: [q('PHQ9', 12)], signals: [face({ sad: 0.9, fear: 0.8 }), text({ dep: 0.4 })] };
+
+    it('gives facial signals no weight at all: the other weights renormalize as if no photo existed', () => {
+      const off = svc.computeRiskIndicator({ ...inputs, disabledSources: ['facial'] }, NOW);
+      const noPhoto = svc.computeRiskIndicator({ questionnaires: inputs.questionnaires, signals: [text({ dep: 0.4 })] }, NOW);
+      expect(off.depressionRisk).toBe(noPhoto.depressionRisk);
+      expect(off.breakdown.conditions.depression!.sources.map((x) => x.source)).toEqual(['questionnaire', 'text']);
+      const weights = off.breakdown.conditions.depression!.sources.map((x) => x.weight);
+      expect(weights.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 2);
+    });
+
+    it('leaves facial out of inputsUsed and recordedNotScored, and reports it as disabled', () => {
+      const off = svc.computeRiskIndicator({ ...inputs, disabledSources: ['facial'] }, NOW);
+      expect(off.inputsUsed).not.toContain('facial');
+      expect(off.breakdown.recordedNotScored.facial).toBeUndefined();
+      expect(off.breakdown.disabledSources).toEqual(['facial']);
+    });
+
+    it('still uses the camera when it is on', () => {
+      const on = svc.computeRiskIndicator(inputs, NOW);
+      expect(on.inputsUsed).toContain('facial');
+      expect(on.breakdown.disabledSources).toEqual([]);
+    });
+  });
 });

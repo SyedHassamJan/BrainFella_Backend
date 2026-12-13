@@ -8,6 +8,7 @@ import { AssessmentService } from './assessment.service';
 import { AnalyzeTextDto } from './dto/analyze-text.dto';
 import { AnalyzeVoiceDto } from './dto/analyze-voice.dto';
 import { AnalyzeFaceDto } from './dto/analyze-face.dto';
+import { CorrectTranscriptDto } from './dto/correct-transcript.dto';
 
 // JwtAuthGuard must run before RolesGuard, so both go in one decorator, in order.
 // Patients by default; a method-level @Roles overrides the class-level one.
@@ -29,6 +30,18 @@ export class ScreeningController {
   @Post('analyze-voice')
   analyzeVoice(@Request() req, @Body() dto: AnalyzeVoiceDto) {
     return this.screeningService.analyzeVoice(req.user.id, dto.audio, dto.language);
+  }
+
+  /** The patient edits the transcript; the corrected text replaces the original's signal. */
+  @Post('analyze-voice/correct')
+  correctVoice(@Request() req, @Body() dto: CorrectTranscriptDto) {
+    return this.screeningService.correctVoiceTranscript(req.user.id, dto.signalId, dto.transcript, dto.language);
+  }
+
+  /** Speech-to-text only (dictating an answer). Nothing is scored or stored. */
+  @Post('transcribe')
+  transcribe(@Body() dto: AnalyzeVoiceDto) {
+    return this.screeningService.transcribe(dto.audio, dto.language);
   }
 
   @Post('analyze-face')

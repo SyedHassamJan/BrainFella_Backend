@@ -20,10 +20,27 @@ const RESOURCE_LABEL: Record<string, string> = {
 export function describeAccess(action: string, resourceType: string): string {
   const method = action.split(' ')[0];
   const what = RESOURCE_LABEL[resourceType] ?? resourceType;
+  if (method === 'EXPORT') return 'Downloaded a copy of your data';
   if (action.endsWith('/observations') && method === 'POST') return 'Added a guardian observation';
   if (action.endsWith('/review')) return 'Reviewed a support summary';
   if (method === 'GET') return `Viewed your ${what}`;
   return `Updated your ${what}`;
+}
+
+/** A plain-language heading for a consent record in the patient's privacy view. */
+export function consentTitle(type: string, withName: string): string {
+  switch (type) {
+    case 'GUARDIAN_SHARING':
+      return `Guardian: ${withName}`;
+    case 'THERAPIST_SHARING':
+      return `Therapist: ${withName}`;
+    case 'PRIVACY_TERMS':
+      return 'Sign-up agreement (incl. external AI processing)';
+    case 'CAMERA_ANALYSIS':
+      return 'Camera check-ins';
+    default:
+      return type;
+  }
 }
 
 @Injectable()
@@ -53,9 +70,12 @@ export class AuditService {
         const items = scope.permissions
           ? scope.permissions.map((p) => GUARDIAN_PERMISSIONS[p as GuardianPermission]?.label ?? p)
           : (scope.categories ?? []);
+        const withName =
+          (c.subjectId && byId.get(c.subjectId)?.name) || (c.consentType === 'GUARDIAN_SHARING' ? 'Your guardian (not joined yet)' : 'Unknown');
         return {
           id: c.id,
           type: c.consentType,
+          title: consentTitle(c.consentType, withName),
           withName: (c.subjectId && byId.get(c.subjectId)?.name) || (c.consentType === 'GUARDIAN_SHARING' ? 'Your guardian (not joined yet)' : 'Unknown'),
           items,
           version: c.version,

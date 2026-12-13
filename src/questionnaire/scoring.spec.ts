@@ -181,4 +181,33 @@ describe('questionnaire scoring', () => {
       expect(validateAnswers('MDQ', mdq(7, 1, 2).slice(0, 16))).toMatch(/exactly 17/);
     });
   });
+
+  describe('PQ-16 (Ising et al. 2012)', () => {
+    const pq = (trueCount: number, level = 1) => Array.from({ length: 16 }, (_, i) => (i < trueCount ? level : 0));
+    it('counts true items and sums distress', () => {
+      const r = scoreQuestionnaire('PQ16', pq(4, 3));
+      expect(r.score).toBe(4);
+      expect(r.subscores).toMatchObject({ trueItems: 4, distress: 8, screenPositive: false });
+    });
+    it('is positive at 6 or more true items', () => {
+      expect(scoreQuestionnaire('PQ16', pq(6)).subscores).toMatchObject({ screenPositive: true });
+      expect(scoreQuestionnaire('PQ16', pq(5, 4)).subscores).toMatchObject({ screenPositive: false });
+    });
+    it('rejects answers outside 0-4', () => {
+      expect(validateAnswers('PQ16', pq(1, 5))).toMatch(/must be one of/);
+      expect(validateAnswers('PQ16', pq(16, 4))).toBeNull();
+    });
+  });
+
+  describe('HCL-32 (Angst et al. 2005)', () => {
+    const hcl = (yes: number) => Array.from({ length: 32 }, (_, i) => (i < yes ? 1 : 0));
+    it('counts yes answers; 14 or more is positive', () => {
+      expect(scoreQuestionnaire('HCL32', hcl(13)).subscores).toMatchObject({ screenPositive: false });
+      expect(scoreQuestionnaire('HCL32', hcl(14))).toMatchObject({ score: 14, subscores: { screenPositive: true } });
+    });
+    it('needs exactly 32 yes/no answers', () => {
+      expect(validateAnswers('HCL32', hcl(3).slice(0, 31))).toMatch(/exactly 32/);
+      expect(validateAnswers('HCL32', [2, ...hcl(0).slice(1)])).toMatch(/must be one of/);
+    });
+  });
 });

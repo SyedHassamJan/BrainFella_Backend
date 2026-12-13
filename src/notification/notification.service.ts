@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { PushService } from './push.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService, escapeHtml } from 'src/common/mail.service';
 import { linkedTherapistIds } from 'src/common/patient-access';
@@ -32,6 +33,7 @@ export class NotificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    @Optional() private readonly push?: PushService,
   ) {}
 
   async createNotification(
@@ -41,9 +43,12 @@ export class NotificationService {
     type: string,
     relatedUserId?: string,
   ) {
-    return this.prisma.notification.create({
+    const created = await this.prisma.notification.create({
       data: { userId, title, message, type, ...(relatedUserId && { relatedUserId }) },
     });
+    // Also to the user's phone (neutral lock-screen text); fire-and-forget, never blocks or fails the caller.
+    void this.push?.sendToUser(userId, type, created?.id);
+    return created;
   }
 
   /**

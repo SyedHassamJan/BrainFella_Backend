@@ -195,12 +195,46 @@ function scoreMdq(answers: number[]): ScoringResult {
   };
 }
 
+// PQ-16 — Ising et al. (2012). Score = number of items answered "true" (0-16);
+// 6 or more is the published screening cut-off for referral to a specialist
+// assessment. Distress (0-3 per true item, 0-48) is reported alongside.
+export const PQ16_CUTOFF = 6;
+
+function scorePq16(answers: number[]): ScoringResult {
+  const trueItems = answers.filter((a) => a > 0).length;
+  const distress = answers.reduce((t, a) => t + (a > 0 ? a - 1 : 0), 0);
+  const screenPositive = trueItems >= PQ16_CUTOFF;
+  return {
+    score: trueItems,
+    severityLabel: screenPositive ? 'Further professional assessment suggested' : 'Below screening cut-off',
+    subscores: { trueItems, distress, screenPositive },
+    crisisFlag: false,
+  };
+}
+
+// HCL-32 — Angst et al. (2005). Score = number of "yes" answers (0-32);
+// 14 or more is the cut-off reported in the original validation.
+export const HCL32_CUTOFF = 14;
+
+function scoreHcl32(answers: number[]): ScoringResult {
+  const score = answers.reduce((a, b) => a + b, 0);
+  const screenPositive = score >= HCL32_CUTOFF;
+  return {
+    score,
+    severityLabel: screenPositive ? 'Further professional assessment suggested' : 'Below screening cut-off',
+    subscores: { screenPositive },
+    crisisFlag: false,
+  };
+}
+
 const SCORERS: Record<QuestionnaireType, (a: number[]) => ScoringResult> = {
   PHQ9: scorePhq9,
   GAD7: scoreGad7,
   OCIR: scoreOcir,
   DASS21: scoreDass21,
   MDQ: scoreMdq,
+  PQ16: scorePq16,
+  HCL32: scoreHcl32,
 };
 
 /** Caller must have run validateAnswers first. */

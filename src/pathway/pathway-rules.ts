@@ -1,6 +1,6 @@
 import { containsCrisisKeywords } from 'src/common/crisis';
 import { Pathway } from 'src/types/enums';
-import { PATHWAYS, PathwayQuestion, SAFETY_QUESTION } from './pathway-content';
+import { CHANGE, PATHWAYS, PathwayQuestion, SAFETY_QUESTION } from './pathway-content';
 
 /**
  * Transparent, rule-based routing for the guided questions. No score, no
@@ -13,6 +13,8 @@ export interface PathwayAnswer {
   choice?: string;
   /** The person's own words (any question). */
   text?: string;
+  /** 'voice' when the words were dictated and then checked by the person (accessibility only; never scored). */
+  inputMode?: 'typed' | 'voice';
 }
 
 export type NextStep = 'information' | 'routine_assessment' | 'prompt_assessment' | 'urgent_support';
@@ -41,8 +43,13 @@ const CORE: Record<Pathway, Record<string, string[]>> = {
     'bp-speech': ['Yes'],
     'bp-risk': ['Yes'],
   },
+  PSYCHOSIS: {
+    'psy-perception': ['Yes'],
+    'psy-beliefs': ['Yes'],
+    'psy-thinking': ['Yes'],
+  },
 };
-const IMPACT_QUESTION: Record<Pathway, string> = { OCD: 'ocd-impact', BIPOLAR: 'bp-impact' };
+const IMPACT_QUESTION: Record<Pathway, string> = { OCD: 'ocd-impact', BIPOLAR: 'bp-impact', PSYCHOSIS: 'psy-impact' };
 
 /**
  * Checks the answers against the pathway's questions and returns a cleaned copy
@@ -62,7 +69,8 @@ export function cleanAnswers(pathway: Pathway, answers: PathwayAnswer[]): Pathwa
     const text = a.text?.trim() || undefined;
     if (choice && q.kind !== 'choice') throw `Question "${q.id}" takes a written answer, not a choice`;
     if (choice && !q.options!.includes(choice)) throw `"${choice}" is not an option for question "${q.id}"`;
-    if (choice || text) clean.push({ questionId: q.id, ...(choice && { choice }), ...(text && { text }) });
+    const inputMode = text && a.inputMode === 'voice' ? ('voice' as const) : undefined;
+    if (choice || text) clean.push({ questionId: q.id, ...(choice && { choice }), ...(text && { text }), ...(inputMode && { inputMode }) });
   }
   // Keep the questionnaire order, whatever order the client sent.
   const order = PATHWAYS[pathway].questions.map((q) => q.id);
@@ -72,7 +80,7 @@ export function cleanAnswers(pathway: Pathway, answers: PathwayAnswer[]): Pathwa
 export interface Routing {
   safetyFlag: boolean;
   /** Why the safety flag was raised (for the summary; never the content itself). */
-  safetyReason: 'safety_question' | 'crisis_words' | null;
+  safetyReason: 'safety_question' | 'crisis_words' | 'not_safe' | 'rapid_worsening' | null;
   nextStep: NextStep;
 }
 
@@ -85,14 +93,38 @@ export function routeAnswers(pathway: Pathway, answers: PathwayAnswer[]): Routin
   }
 
   const impact = byId.get(IMPACT_QUESTION[pathway])?.choice;
+  const endorsed = Object.entries(CORE[pathway]).filter(([id, yes]) => yes.includes(byId.get(id)?.choice ?? '')).length;
+
+  if (pathway === 'PSYCHOSIS') return routePsychosis(byId, endorsed, impact);
+
   // A possible high period happening now (little sleep, lots of energy) needs a prompt human look.
   if (pathway === 'BIPOLAR' && byId.get('bp-now')?.choice === 'Yes') {
     return { safetyFlag: false, safetyReason: null, nextStep: 'prompt_assessment' };
   }
-  const endorsed = Object.entries(CORE[pathway]).filter(([id, yes]) => yes.includes(byId.get(id)?.choice ?? '')).length;
   if (endorsed > 0 && impact === 'Severely') return { safetyFlag: false, safetyReason: null, nextStep: 'prompt_assessment' };
   if (endorsed > 0 || impact === 'Quite a lot' || impact === 'Severely') {
     return { safetyFlag: false, safetyReason: null, nextStep: 'routine_assessment' };
   }
+  return { safetyFlag: false, safetyReason: null, nextStep: 'information' };
+}
+
+/**
+ * Psychosis-related experiences (report §6, NICE CG178): new psychosis-like
+ * experiences warrant a PROMPT specialist assessment, never just a routine one,
+ * and rapidly worsening experiences or not feeling safe need human support now.
+ *  1. not feeling safe right now                                  -> urgent_support
+ *  2. an experience endorsed AND getting worse AND severe impact  -> urgent_support (flagged)
+ *  3. any experience endorsed                                     -> prompt_assessment
+ *  4. impact "Quite a lot" or more, or getting worse              -> routine_assessment
+ *  5. otherwise                                                   -> information
+ */
+function routePsychosis(byId: Map<string, PathwayAnswer>, endorsed: number, impact: string | undefined): Routing {
+  const notSafe = byId.get('psy-safe-support')?.choice === 'I do not feel safe';
+  const worsening = byId.get('psy-change')?.choice === CHANGE[0];
+  if (notSafe) return { safetyFlag: true, safetyReason: 'not_safe', nextStep: 'urgent_support' };
+  // Rapidly worsening experiences are a safety matter too: linked therapists are alerted.
+  if (endorsed > 0 && worsening && impact === 'Severely') return { safetyFlag: true, safetyReason: 'rapid_worsening', nextStep: 'urgent_support' };
+  if (endorsed > 0) return { safetyFlag: false, safetyReason: null, nextStep: 'prompt_assessment' };
+  if (worsening || impact === 'Quite a lot' || impact === 'Severely') return { safetyFlag: false, safetyReason: null, nextStep: 'routine_assessment' };
   return { safetyFlag: false, safetyReason: null, nextStep: 'information' };
 }

@@ -21,7 +21,7 @@ import {
  *
  *  - questionnaire severity bands carry the most weight (validated instruments)
  *  - text and facial signals contribute a smaller adjustment
- *  - missing inputs simply do not contribute (weights renormalize)
+ *  - missing or switched-off inputs simply do not contribute (weights renormalize)
  *  - with no validated questionnaire behind it, a risk is capped and marked
  *    low-confidence
  *  - voice timing, eye contact and head pose are recorded but NOT scored: no
@@ -46,6 +46,12 @@ export interface SignalInput {
 export interface FusionInputs {
   questionnaires: QuestionnaireInput[];
   signals: SignalInput[];
+  /**
+   * Sources the user has switched off (e.g. 'facial' when camera analysis is
+   * disabled). They contribute nothing: no score, no weight, nothing recorded,
+   * and the remaining weights renormalize exactly as for a missing input.
+   */
+  disabledSources?: Source[];
 }
 
 export type Level = 'Low' | 'Mild' | 'Moderate' | 'High';
@@ -90,6 +96,8 @@ export interface RiskIndicator {
   breakdown: {
     method: string;
     weights: typeof FUSION.weights;
+    /** Sources switched off by the user; they carried no weight. */
+    disabledSources: Source[];
     noQuestionnaireCap: number;
     conditions: Partial<Record<Condition, ConditionResult>>;
     questionnairesUsed: { type: QuestionnaireType; score: number; takenAt: string }[];
@@ -168,8 +176,9 @@ export class FusionService {
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
         .slice(0, FUSION.maxSignalsPerModality);
 
-    const textSignals = recent('TEXT');
-    const faceSignals = recent('FACIAL');
+    const disabled = new Set<Source>(inputs.disabledSources ?? []);
+    const textSignals = disabled.has('text') ? [] : recent('TEXT');
+    const faceSignals = disabled.has('facial') ? [] : recent('FACIAL');
     const voiceSignals = recent('VOICE');
 
     const textScore = (key: string): number | null => {
@@ -275,6 +284,7 @@ export class FusionService {
       breakdown: {
         method: 'rule-based weighted late fusion (not a trained model)',
         weights: FUSION.weights,
+        disabledSources: [...disabled],
         noQuestionnaireCap: FUSION.noQuestionnaireCap,
         conditions,
         questionnairesUsed: QUESTIONNAIRE_TYPES.flatMap((t) => {

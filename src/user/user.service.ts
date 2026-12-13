@@ -6,6 +6,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { SetGuardianDto } from './dto/set-guardian.dto';
 import { assertRealisticEmail } from 'src/common/email-check';
 import { normalizeWhatsappNumber } from 'src/therapist/therapist-files';
+import { Role } from 'src/types/enums';
 
 @Injectable()
 export class UserService {
@@ -31,6 +32,18 @@ export class UserService {
         isActive: true,
         createdAt: true,
       },
+    });
+  }
+
+  /** Creates the account for a sign-up whose emailed code was just entered (password already hashed). */
+  async createVerified(data: { email: string; name: string; password: string; role: Role }, now: Date = new Date()) {
+    return this.prisma.user.create({
+      data: {
+        ...data,
+        emailVerifiedAt: now,
+        ...(data.role === 'THERAPIST' ? { therapistProfile: { create: {} } } : {}),
+      },
+      select: { id: true, email: true, name: true, role: true },
     });
   }
 
@@ -76,6 +89,7 @@ export class UserService {
         phone: true,
         isActive: true,
         onboardingCompletedAt: true,
+        cameraAnalysisEnabled: true,
         createdAt: true,
         updatedAt: true,
         patientProfile: true,

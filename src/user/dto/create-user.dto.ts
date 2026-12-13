@@ -1,4 +1,4 @@
-import { IsString, IsEmail, IsOptional, IsIn, Length } from 'class-validator';
+import { IsString, IsEmail, IsOptional, IsIn, Length, IsBoolean, MinLength, MaxLength } from 'class-validator';
 import { Role } from 'src/types/enums';
 
 /**
@@ -16,7 +16,18 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsString()
+  @MinLength(8, { message: 'Use at least 8 characters' })
+  @MaxLength(128)
   password?: string;
+
+  /**
+   * The person ticked the sign-up agreement, which says that chat messages and
+   * written entries are processed by external AI services. Recorded as a
+   * PRIVACY_TERMS consent row; never stored on the user.
+   */
+  @IsOptional()
+  @IsBoolean()
+  acceptTerms?: boolean;
 
   /** Defaults to PATIENT. A THERAPIST starts unverified until an admin approves their application. */
   @IsOptional()

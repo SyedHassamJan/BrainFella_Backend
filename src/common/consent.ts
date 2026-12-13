@@ -3,7 +3,12 @@ import { PrismaService } from 'src/prisma/prisma.service';
 /** Bump when the wording of what a patient agrees to changes. */
 export const CONSENT_VERSION = '2026-12-05';
 
-export type ConsentType = 'GUARDIAN_SHARING' | 'THERAPIST_SHARING';
+/**
+ *  - GUARDIAN_SHARING / THERAPIST_SHARING: what a guardian or therapist may see
+ *  - PRIVACY_TERMS: accepted the terms at sign-up, incl. external AI processing
+ *  - CAMERA_ANALYSIS: chose to use the optional camera input
+ */
+export type ConsentType = 'GUARDIAN_SHARING' | 'THERAPIST_SHARING' | 'PRIVACY_TERMS' | 'CAMERA_ANALYSIS';
 
 /**
  * Records what a patient agreed to share, with whom. Consent rows are never

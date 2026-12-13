@@ -10,7 +10,13 @@ import { NEXT_STEP_TEXT_UR, OPTION_UR, PATHWAY_UR, QUESTION_UR, UR_TRANSLATION_N
 import { GuardianService } from 'src/guardian/guardian.service';
 
 /** Where each part of a summary came from (Disorder-Specific Report §10.2). */
-export type SourceLabel = 'PATIENT_REPORTED' | 'GUARDIAN_OBSERVED' | 'AI_GENERATED_SUMMARY' | 'CLINICIAN_REVIEWED';
+export type SourceLabel = 'PATIENT_REPORTED' | 'PATIENT_ASSISTED_ENTRY' | 'GUARDIAN_OBSERVED' | 'AI_GENERATED_SUMMARY' | 'CLINICIAN_REVIEWED';
+
+/** How the patient's own answers were entered (report §3.2, §10.2). */
+export type EntryMode = 'PATIENT_REPORTED' | 'PATIENT_ASSISTED_ENTRY';
+
+const ASSISTED_NOTE =
+  "Someone the patient chose helped read or enter these answers. The answers are the patient's own; they are not the helper's observations.";
 
 export const SUMMARY_DISCLAIMER =
   'This summary organizes information you shared. It is not a medical diagnosis and cannot replace an assessment by a qualified professional.';
@@ -20,7 +26,7 @@ const LIMITATIONS = [
   'The guided questions and activities are a draft awaiting review by a qualified clinician.',
   'Answers are self-reported and may be incomplete; skipped questions are shown as skipped, never as "No".',
   'No AI-generated text is included in this summary.',
-  'Guardian observations describe what a guardian could see; they cannot confirm private experiences such as thoughts or urges.',
+  'Guardian observations describe what a guardian could see; they cannot confirm private experiences such as thoughts, urges, voices or beliefs.',
 ];
 
 const OBSERVATION_DAYS = 30;
@@ -36,6 +42,7 @@ type AssessmentRow = {
   answers: unknown;
   safetyFlag: boolean;
   nextStep: string;
+  entryMode: string;
   createdAt: Date;
   reviewStatus: string;
   reviewedById: string | null;
@@ -56,7 +63,8 @@ export class PathwayService {
     // Urdu is display text only: options keep their English value, which is what gets stored and routed.
     return {
       ...def,
-      questionnaireName: INSTRUMENTS[def.questionnaire].name,
+      questionnaireName: def.questionnaire ? INSTRUMENTS[def.questionnaire].name : null,
+      extraQuestionnaires: (def.extraQuestionnaires ?? []).map((type) => ({ type, name: INSTRUMENTS[type].name })),
       questions: def.questions.map((q) => ({
         ...q,
         ur: {
@@ -69,7 +77,7 @@ export class PathwayService {
     };
   }
 
-  async submit(userId: string, pathway: Pathway, answers: PathwayAnswer[]) {
+  async submit(userId: string, pathway: Pathway, answers: PathwayAnswer[], entryMode: EntryMode = 'PATIENT_REPORTED') {
     let clean: PathwayAnswer[];
     try {
       clean = cleanAnswers(pathway, answers);
@@ -84,6 +92,7 @@ export class PathwayService {
         answers: clean as object[],
         safetyFlag: routing.safetyFlag,
         nextStep: routing.nextStep,
+        entryMode,
       },
     });
 
@@ -102,7 +111,7 @@ export class PathwayService {
   getMyAssessments(userId: string, pathway?: Pathway) {
     return this.prisma.pathwayAssessment.findMany({
       where: { userId, ...(pathway && { pathway }) },
-      select: { id: true, pathway: true, safetyFlag: true, nextStep: true, createdAt: true, reviewStatus: true, reviewedAt: true },
+      select: { id: true, pathway: true, safetyFlag: true, nextStep: true, entryMode: true, createdAt: true, reviewStatus: true, reviewedAt: true },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -157,11 +166,20 @@ export class PathwayService {
     const byId = new Map(answers.map((a) => [a.questionId, a]));
     const nextStep = row.nextStep as NextStep;
 
-    const [questionnaire, tracking, observations, reviewer] = await Promise.all([
-      this.prisma.questionnaireResponse.findFirst({
-        where: { userId: row.userId, type: def.questionnaire },
-        orderBy: { createdAt: 'desc' },
-      }),
+    const [questionnaire, extras, tracking, observations, reviewer] = await Promise.all([
+      def.questionnaire
+        ? this.prisma.questionnaireResponse.findFirst({
+            where: { userId: row.userId, type: def.questionnaire },
+            orderBy: { createdAt: 'desc' },
+          })
+        : null,
+      def.extraQuestionnaires?.length
+        ? Promise.all(
+            def.extraQuestionnaires.map((type) =>
+              this.prisma.questionnaireResponse.findFirst({ where: { userId: row.userId, type }, orderBy: { createdAt: 'desc' } }),
+            ),
+          )
+        : [],
       row.pathway === 'BIPOLAR' ? this.sleepTracking(row.userId, now) : this.activityTracking(row.userId, row.pathway, now),
       this.guardianService.recentObservations(row.userId, OBSERVATION_DAYS, now),
       row.reviewedById ? this.prisma.user.findUnique({ where: { id: row.reviewedById }, select: { name: true } }) : null,
@@ -175,23 +193,38 @@ export class PathwayService {
       title: 'BrainHealth: Screening-Support Summary',
       disclaimer: SUMMARY_DISCLAIMER,
       patientReport: {
-        source: 'PATIENT_REPORTED' as SourceLabel,
+        source: (row.entryMode === 'PATIENT_ASSISTED_ENTRY' ? 'PATIENT_ASSISTED_ENTRY' : 'PATIENT_REPORTED') as SourceLabel,
+        note: row.entryMode === 'PATIENT_ASSISTED_ENTRY' ? ASSISTED_NOTE : null,
         answers: def.questions.map((q) => {
           const a = byId.get(q.id);
-          return { questionId: q.id, question: q.text, choice: a?.choice ?? null, text: a?.text ?? null, skipped: !a };
+          return { questionId: q.id, question: q.text, choice: a?.choice ?? null, text: a?.text ?? null, inputMode: a?.inputMode ?? null, skipped: !a };
         }),
       },
-      questionnaire: questionnaire
+      questionnaire: !def.questionnaire
+        ? { source: 'PATIENT_REPORTED' as SourceLabel, instrument: null, type: null, notIncluded: true, note: def.questionnaireNote ?? null }
+        : questionnaire
         ? {
-            source: 'PATIENT_REPORTED' as SourceLabel,
+            source: (questionnaire.entryMode === 'PATIENT_ASSISTED_ENTRY' ? 'PATIENT_ASSISTED_ENTRY' : 'PATIENT_REPORTED') as SourceLabel,
             instrument: INSTRUMENTS[questionnaire.type].name,
             type: questionnaire.type,
             takenAt: questionnaire.createdAt,
             score: questionnaire.score,
             result: questionnaire.severityLabel,
             subscores: questionnaire.subscores,
+            scoringVersion: questionnaire.scoringVersion,
           }
         : { source: 'PATIENT_REPORTED' as SourceLabel, instrument: INSTRUMENTS[def.questionnaire].name, type: def.questionnaire, missing: true },
+      /** Optional further questionnaires the patient chose to take (only those taken). */
+      otherQuestionnaires: extras
+        .flatMap((q) => (q ? [q] : []))
+        .map((q) => ({
+          source: (q.entryMode === 'PATIENT_ASSISTED_ENTRY' ? 'PATIENT_ASSISTED_ENTRY' : 'PATIENT_REPORTED') as SourceLabel,
+          instrument: INSTRUMENTS[q.type].name,
+          type: q.type,
+          takenAt: q.createdAt,
+          score: q.score,
+          result: q.severityLabel,
+        })),
       tracking,
       guardianObservations: {
         source: 'GUARDIAN_OBSERVED' as SourceLabel,

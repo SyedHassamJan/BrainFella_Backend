@@ -19,12 +19,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | object = 'Internal server error';
+    /** A stable machine-readable reason, when the thrower gave one (e.g. EMAIL_NOT_VERIFIED). */
+    let code: string | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const res = exception.getResponse();
       // NestJS ValidationPipe errors come back as objects — preserve them
       message = typeof res === 'string' ? res : (res as any).message ?? res;
+      if (typeof res === 'object' && typeof (res as any).code === 'string') code = (res as any).code;
     } else if (isClientError(exception)) {
       // Express body-parser errors (payload too large, malformed JSON) are plain
       // Errors carrying a 4xx status; report them as the client error they are.
@@ -48,6 +51,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       timestamp: new Date().toISOString(),
       path: request.url,
       message,
+      ...(code && { code }),
     });
   }
 }

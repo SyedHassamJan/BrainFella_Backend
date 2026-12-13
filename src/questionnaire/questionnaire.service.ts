@@ -3,7 +3,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
 import { QuestionnaireType } from 'src/types/enums';
-import { INSTRUMENTS } from './instruments';
+import { INSTRUMENTS, SCORING_VERSION } from './instruments';
 import { scoreQuestionnaire, validateAnswers } from './scoring';
 
 const DISCLAIMER =
@@ -22,7 +22,7 @@ export class QuestionnaireService {
     return INSTRUMENTS[type];
   }
 
-  async submit(userId: string, type: QuestionnaireType, answers: number[]) {
+  async submit(userId: string, type: QuestionnaireType, answers: number[], assisted = false) {
     const error = validateAnswers(type, answers);
     if (error) throw new BadRequestException(error);
 
@@ -39,6 +39,8 @@ export class QuestionnaireService {
         score,
         severityLabel,
         ...(subscores && { subscores: subscores as object }),
+        entryMode: assisted ? 'PATIENT_ASSISTED_ENTRY' : 'PATIENT_REPORTED',
+        scoringVersion: SCORING_VERSION[type],
       },
     });
 
@@ -66,6 +68,39 @@ export class QuestionnaireService {
       where: { userId, ...(type && { type }) },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /**
+   * One instrument over time, for the follow-up comparison (report §3.1, §8.3).
+   * Only results scored with the CURRENT version are compared; older-version
+   * results are counted but not mixed in. Each point carries the change from
+   * the previous one. Answers are not included.
+   */
+  async getTrend(userId: string, type: QuestionnaireType) {
+    const version = SCORING_VERSION[type];
+    const rows = await this.prisma.questionnaireResponse.findMany({
+      where: { userId, type },
+      select: { id: true, score: true, severityLabel: true, entryMode: true, scoringVersion: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const same = rows.filter((r) => r.scoringVersion === version);
+    const def = INSTRUMENTS[type];
+    return {
+      type,
+      name: def.name,
+      measures: def.measures,
+      scoringVersion: version,
+      otherVersionCount: rows.length - same.length,
+      points: same.map((r, i) => ({
+        id: r.id,
+        takenAt: r.createdAt,
+        score: r.score,
+        result: r.severityLabel,
+        entryMode: r.entryMode,
+        changeFromPrevious: i === 0 ? null : r.score - same[i - 1].score,
+      })),
+      note: 'A change in score is not a diagnosis or a measure of recovery. Discuss changes with a qualified professional.',
+    };
   }
 
   async getPatientHistory(

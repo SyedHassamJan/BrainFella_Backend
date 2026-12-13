@@ -6,8 +6,9 @@ import { Pathway, QuestionnaireType } from 'src/types/enums';
  * them and every answer can be traced back to its question.
  *
  * Wording comes from "BrainHealth Disorder-Specific Research and Technical
- * Implementation Report" §4.1 (OCD) and §5.1 (bipolar), plus a shared safety
- * question and one bipolar "right now" question added for safety routing.
+ * Implementation Report" §4.1 (OCD), §5.1 (bipolar) and §6.1 (psychosis-related
+ * experiences), plus a shared safety question and one bipolar "right now"
+ * question added for safety routing.
  * Status: DRAFT until reviewed by a qualified clinician.
  */
 export type QuestionKind = 'choice' | 'text';
@@ -25,14 +26,19 @@ export interface PathwayDefinition {
   pathway: Pathway;
   name: string;
   intro: string;
-  /** The standardized questionnaire that belongs to this pathway. */
-  questionnaire: QuestionnaireType;
+  /** The standardized questionnaire that belongs to this pathway, or null when none is included. */
+  questionnaire: QuestionnaireType | null;
+  /** Shown instead of a questionnaire result when `questionnaire` is null. */
+  questionnaireNote?: string;
+  /** Optional further questionnaires offered on the pathway (e.g. HCL-32 next to the MDQ). */
+  extraQuestionnaires?: QuestionnaireType[];
   questions: PathwayQuestion[];
   reviewStatus: 'DRAFT' | 'CLINICIAN_REVIEWED';
 }
 
 const YES_NO_UNSURE = ['Yes', 'No', 'Not sure'];
 const IMPACT = ['Not at all', 'A little', 'Quite a lot', 'Severely'];
+export const CHANGE = ['Becoming more frequent or intense', 'About the same', 'Becoming less', 'Not sure'];
 
 /** Asked last on every pathway. "Yes" routes straight to urgent human support. */
 export const SAFETY_QUESTION: PathwayQuestion = {
@@ -101,6 +107,7 @@ export const PATHWAYS: Record<Pathway, PathwayDefinition> = {
     intro:
       "A few questions about changes in your mood, energy and sleep compared with your usual self. Answer in your own words, skip anything you'd rather not answer. This does not diagnose anything.",
     questionnaire: 'MDQ',
+    extraQuestionnaires: ['HCL32'],
     reviewStatus: 'DRAFT',
     questions: [
       {
@@ -153,6 +160,66 @@ export const PATHWAYS: Record<Pathway, PathwayDefinition> = {
       {
         id: 'bp-professional',
         text: 'Have you ever received a professional assessment?',
+        kind: 'choice',
+        options: ['Yes', 'No', 'Prefer not to say'],
+      },
+      SAFETY_QUESTION,
+    ],
+  },
+  PSYCHOSIS: {
+    pathway: 'PSYCHOSIS',
+    name: 'Unusual experiences (psychosis-related concerns)',
+    intro:
+      "A few questions about experiences such as hearing or seeing things others don't, or strong beliefs others disagree with. Many things can cause these, including stress, sleep loss, illness or substances. Answer in your own words and skip anything you'd rather not answer. This does not diagnose anything.",
+    questionnaire: 'PQ16',
+    reviewStatus: 'DRAFT',
+    questions: [
+      {
+        id: 'psy-perception',
+        text: 'Have you recently experienced things other people do not seem to hear, see or experience?',
+        kind: 'choice',
+        options: YES_NO_UNSURE,
+      },
+      {
+        id: 'psy-beliefs',
+        text: 'Have you felt strongly that someone is trying to harm, monitor or communicate with you, even when others disagree?',
+        kind: 'choice',
+        options: YES_NO_UNSURE,
+      },
+      {
+        id: 'psy-thinking',
+        text: 'Have your thoughts or speech felt unusually difficult to organize?',
+        kind: 'choice',
+        options: YES_NO_UNSURE,
+      },
+      {
+        id: 'psy-impact',
+        text: 'Have these experiences caused fear, confusion or difficulty in daily life?',
+        kind: 'choice',
+        options: IMPACT,
+      },
+      {
+        id: 'psy-change',
+        text: 'When did they begin, and have they become more frequent or intense?',
+        kind: 'choice',
+        options: CHANGE,
+        help: 'You can also write when they began in the box below.',
+      },
+      {
+        id: 'psy-factors',
+        text: 'Have substances, medicines, major sleep loss or illness been involved around this time?',
+        kind: 'choice',
+        options: YES_NO_UNSURE,
+      },
+      {
+        id: 'psy-safe-support',
+        text: 'Do you feel safe right now, and is there someone you trust who can support you?',
+        kind: 'choice',
+        options: ['I feel safe and have support', 'I feel safe but have no one to turn to', 'I do not feel safe', 'Not sure'],
+      },
+      {
+        id: 'psy-professional',
+        text: 'Have you spoken with a doctor or mental health professional?',
         kind: 'choice',
         options: ['Yes', 'No', 'Prefer not to say'],
       },

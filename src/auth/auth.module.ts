@@ -12,6 +12,12 @@ import { RefreshStrategy } from './strategies/refresh-token.strategy';
 import goggleOauthConfig from './config/goggle-oauth.config';
 import { GoogleStrategy } from './strategies/goggle.strategy';
 import { GuardianModule } from 'src/guardian/guardian.module';
+import { MailService } from 'src/common/mail.service';
+import { PasswordResetService } from './password-reset.service';
+import { OneTimeCodeService } from './one-time-code.service';
+import { EmailVerificationService } from './email-verification.service';
+import { GoogleExchangeService } from './google-exchange.service';
+import { PendingSignupService } from './pending-signup.service';
 
 @Module({
   imports: [
@@ -24,6 +30,12 @@ import { GuardianModule } from 'src/guardian/guardian.module';
   controllers: [AuthController],
   providers: [
     AuthService,
+    PasswordResetService,
+    OneTimeCodeService,
+    EmailVerificationService,
+    PendingSignupService,
+    GoogleExchangeService,
+    MailService,
     UserService,
     localStrategy,
     JwtStrategy,

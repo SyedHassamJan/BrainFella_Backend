@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -14,7 +15,9 @@ import refreshConfig from './config/refresh.config';
 import type { ConfigType } from '@nestjs/config';
 import { Role } from 'src/types/enums';
 import { assertRealisticEmail } from 'src/common/email-check';
-import { GuardianService } from 'src/guardian/guardian.service';
+import { PendingSignupService } from './pending-signup.service';
+import { PrismaService } from 'src/prisma/prisma.service';
+import { EMAIL_NOT_VERIFIED, EmailVerificationService } from './email-verification.service';
 
 @Injectable()
 export class AuthService {
@@ -23,24 +26,36 @@ export class AuthService {
     private readonly jwtService: JwtService,
     @Inject(refreshConfig.KEY)
     private refreshTokenConfig: ConfigType<typeof refreshConfig>,
-    private readonly guardianService: GuardianService,
+    private readonly emailVerification: EmailVerificationService,
+    private readonly pendingSignups: PendingSignupService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async registerUser(createUserDto: CreateUserDto) {
     const user = await this.userService.findByEmail(createUserDto.email);
-    if (user) throw new ConflictException('User already exists!');
+    if (user) return this.resumeSignup(user, createUserDto);
     await assertRealisticEmail(createUserDto.email);
-    const { inviteCode, ...data } = createUserDto;
-    // A guardian account only exists because a patient invited this person:
-    // the code is checked before the account is created and linked right after.
-    if (data.role === Role.GUARDIAN) {
-      if (!inviteCode) throw new BadRequestException('A guardian account needs the invite code from the person who invited you');
-      await this.guardianService.findValidInvite(inviteCode);
-      const created = await this.userService.create(data);
-      await this.guardianService.acceptInvite(created.id, inviteCode);
-      return created;
-    }
-    return this.userService.create(data);
+    // No account yet: it is created when the emailed code is entered (PendingSignupService).
+    return this.pendingSignups.start(createUserDto);
+  }
+
+  /**
+   * Someone signed up, left before entering the code, and is signing up again.
+   * With the same password and role they carry on to the code screen; nothing on
+   * the account is changed, so knowing the address alone gives no way into it.
+   */
+  private async resumeSignup(user: NonNullable<Awaited<ReturnType<UserService['findByEmail']>>>, dto: CreateUserDto) {
+    const unfinished =
+      !user.emailVerifiedAt &&
+      user.isActive &&
+      user.role === (dto.role ?? Role.PATIENT) &&
+      !!user.password &&
+      !!dto.password &&
+      (await verify(user.password, dto.password));
+    if (!unfinished) throw new ConflictException('An account with this email already exists. Please sign in instead.');
+    await this.emailVerification.sendTo(user);
+    const { id, email, name, role, profileImage, phone, isActive, createdAt } = user;
+    return { id, email, name, role, profileImage, phone, isActive, createdAt, verificationRequired: true };
   }
 
   async validateLocalUser(
@@ -48,7 +63,10 @@ export class AuthService {
     password: string,
   ): Promise<{ id: string; name: string; role: Role }> {
     const user = await this.userService.findByEmail(email);
-    if (!user) throw new UnauthorizedException('User not found');
+    if (!user) {
+      if (await this.pendingSignups.matches(email, password)) this.refuseUnverified();
+      throw new UnauthorizedException('User not found');
+    }
     if (!user.password)
       throw new UnauthorizedException(
         'This account uses Google login. Please sign in with Google.',
@@ -56,7 +74,18 @@ export class AuthService {
     const isPasswordMatched = await verify(user.password, password);
     if (!isPasswordMatched)
       throw new UnauthorizedException('Invalid credentials');
+    // Checked only after the password, so this never reveals whether an address has an account.
+    if (!user.emailVerifiedAt && user.role !== Role.ADMIN) {
+      this.refuseUnverified();
+    }
     return { id: user.id, name: user.name, role: user.role };
+  }
+
+  private refuseUnverified(): never {
+    throw new ForbiddenException({
+      code: EMAIL_NOT_VERIFIED,
+      message: 'Please verify your email first: enter the 6-digit code we sent you, or ask for a new one.',
+    });
   }
 
   async login(userId: string, name?: string, role?: Role) {
@@ -108,10 +137,12 @@ export class AuthService {
     return { id: userId, name, accessToken, refreshToken };
   }
 
+  /** Google has verified the address, so the account counts as email-verified. */
   async validateGoogleUser(googleUser: CreateUserDto) {
-    const user = await this.userService.findByEmail(googleUser.email);
-    if (!user) {
-      return await this.userService.create(googleUser);
+    const existing = await this.userService.findByEmail(googleUser.email);
+    const user = existing ?? (await this.userService.create(googleUser));
+    if (!existing?.emailVerifiedAt) {
+      await this.prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
     }
     return user;
   }

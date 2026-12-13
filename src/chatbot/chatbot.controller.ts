@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ChatbotService } from './chatbot.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
-import { SendMessageDto } from './dto/send-message.dto';
+import { SendMessageDto, StartSessionDto } from './dto/send-message.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('chatbot')
@@ -18,8 +18,8 @@ export class ChatbotController {
   constructor(private readonly chatbotService: ChatbotService) {}
 
   @Post('session')
-  startSession(@Request() req) {
-    return this.chatbotService.startSession(req.user.id);
+  startSession(@Request() req, @Body() dto: StartSessionDto) {
+    return this.chatbotService.startSession(req.user.id, dto?.pathway);
   }
 
   @Get('sessions')

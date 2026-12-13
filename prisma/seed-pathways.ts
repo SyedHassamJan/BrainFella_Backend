@@ -1,18 +1,18 @@
 /**
- * Loads the OCD and bipolar pathway activities (src/cbt/pathway-activities.ts)
+ * Loads the structured activities (pathway + general, src/cbt/activity-catalog.ts)
  * into cbt_exercises. Safe to re-run: upserts by slug and never touches
  * admin-created exercises or anyone's entries.
  *
  *   npm run seed:pathways
  */
 import { PrismaClient } from '@prisma/client';
-import { PATHWAY_ACTIVITIES } from '../src/cbt/pathway-activities';
+import { ALL_ACTIVITIES } from '../src/cbt/activity-catalog';
 import { ACTIVITY_UR } from '../src/cbt/pathway-activities-ur';
 
 async function main() {
   const prisma = new PrismaClient();
   try {
-    for (const a of PATHWAY_ACTIVITIES) {
+    for (const a of ALL_ACTIVITIES) {
       const data = {
         title: a.title,
         description: a.description,
@@ -28,9 +28,9 @@ async function main() {
       };
       // reviewStatus is only set on create, so a clinician's approval is never overwritten by a re-run.
       await prisma.cbtExercise.upsert({ where: { slug: a.slug }, create: { slug: a.slug, ...data }, update: data });
-      console.log(`  ${a.pathway.padEnd(8)} ${a.title}`);
+      console.log(`  ${(a.pathway ?? 'GENERAL').padEnd(9)} ${a.title}`);
     }
-    console.log(`Seeded ${PATHWAY_ACTIVITIES.length} pathway activities.`);
+    console.log(`Seeded ${ALL_ACTIVITIES.length} structured activities.`);
   } finally {
     await prisma.$disconnect();
   }

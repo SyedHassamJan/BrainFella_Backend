@@ -23,12 +23,13 @@ export class AssessmentService {
   async assess(userId: string) {
     const now = new Date();
     const longest = Math.max(...Object.values(FUSION.windowMs));
-    const [questionnaires, signals] = await Promise.all([
+    const [questionnaires, signals, user] = await Promise.all([
       this.prisma.questionnaireResponse.findMany({
         where: { userId, createdAt: { gte: new Date(now.getTime() - longest) } },
         orderBy: { createdAt: 'desc' },
       }),
       this.signals.getRecent(userId, new Date(now.getTime() - FUSION.windowMs.signals)),
+      this.prisma.user.findUnique({ where: { id: userId }, select: { cameraAnalysisEnabled: true } }),
     ]);
 
     const result = this.fusion.computeRiskIndicator(
@@ -41,6 +42,8 @@ export class AssessmentService {
           createdAt: q.createdAt,
         })),
         signals,
+        // Camera off: facial signals carry no weight (the camera is an optional input, report §1.2).
+        disabledSources: user?.cameraAnalysisEnabled === false ? ['facial'] : [],
       },
       now,
     );

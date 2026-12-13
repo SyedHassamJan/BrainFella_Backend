@@ -1,5 +1,7 @@
+import { ACTIVITY_UR } from './pathway-activities-ur';
 import { ActivityField, cleanActivityAnswers } from './activity-fields';
 import { PATHWAY_ACTIVITIES } from './pathway-activities';
+import { ALL_ACTIVITIES } from './activity-catalog';
 
 const fields: ActivityField[] = [
   { key: 'trigger', label: 'Trigger', kind: 'text', required: true },
@@ -29,8 +31,8 @@ describe('cleanActivityAnswers', () => {
 
 describe('pathway activities content', () => {
   it('has unique slugs and well-formed fields, each with a safety note', () => {
-    expect(new Set(PATHWAY_ACTIVITIES.map((a) => a.slug)).size).toBe(PATHWAY_ACTIVITIES.length);
-    for (const a of PATHWAY_ACTIVITIES) {
+    expect(new Set(ALL_ACTIVITIES.map((a) => a.slug)).size).toBe(ALL_ACTIVITIES.length);
+    for (const a of ALL_ACTIVITIES) {
       expect(a.safetyNote.length).toBeGreaterThan(10);
       expect(new Set(a.fields.map((f) => f.key)).size).toBe(a.fields.length);
       expect(a.fields.some((f) => f.required)).toBe(true);
@@ -41,9 +43,28 @@ describe('pathway activities content', () => {
     }
     expect(PATHWAY_ACTIVITIES.filter((a) => a.pathway === 'OCD')).toHaveLength(4);
     expect(PATHWAY_ACTIVITIES.filter((a) => a.pathway === 'BIPOLAR')).toHaveLength(4);
+    expect(PATHWAY_ACTIVITIES.filter((a) => a.pathway === 'PSYCHOSIS')).toHaveLength(5);
+    expect(ALL_ACTIVITIES.filter((a) => a.pathway === null)).toHaveLength(6);
+  });
+  it('has a draft Urdu translation for every activity field and choice', () => {
+    for (const a of ALL_ACTIVITIES) {
+      expect(ACTIVITY_UR[a.slug]).toBeDefined();
+      for (const f of a.fields) {
+        expect(ACTIVITY_UR[a.slug].fields[f.key]?.label).toBeTruthy();
+        if (f.options) expect(ACTIVITY_UR[a.slug].fields[f.key].options).toHaveLength(f.options.length);
+      }
+    }
+  });
+  it('never tells anyone to confront, obey or engage with voices, or treats beliefs as fact', () => {
+    const psychosis = PATHWAY_ACTIVITIES.filter((a) => a.pathway === 'PSYCHOSIS');
+    for (const a of psychosis) {
+      const userFacing = [a.description, ...a.steps, ...a.fields.map((f) => `${f.label} ${f.help ?? ''}`)].join(' ').toLowerCase();
+      expect(userFacing).not.toMatch(/\b(confront|obey|argue with|answer back|talk back)\b/);
+    }
+    expect(psychosis.find((a) => a.slug === 'psy-voices-coping')!.safetyNote).toMatch(/never tells you to confront, obey or argue/);
   });
   it('never asks the app to design exposure tasks', () => {
-    const all = JSON.stringify(PATHWAY_ACTIVITIES).toLowerCase();
+    const all = JSON.stringify(ALL_ACTIVITIES).toLowerCase();
     expect(all).not.toMatch(/exposure task|expose yourself/);
   });
 });
