@@ -62,10 +62,11 @@ describe('FusionService', () => {
     it('GAD-7 total 8 -> 43.75', () => {
       expect(normalizeByBands(8, BANDS.GAD7)).toBeCloseTo(43.75, 5);
     });
-    it('OCI-R puts the clinical cutoff (21) at 50 and the max at 100', () => {
-      expect(normalizeByBands(21, BANDS.OCIR)).toBe(50);
+    it('OCI-R lands on the same words as its published severity', () => {
+      expect([0, 15].map((n) => normalizeByBands(n, BANDS.OCIR))).toEqual([0, 49]);
+      expect([16, 27].map((n) => normalizeByBands(n, BANDS.OCIR))).toEqual([50, 74]);
+      expect(normalizeByBands(28, BANDS.OCIR)).toBe(75);
       expect(normalizeByBands(72, BANDS.OCIR)).toBe(100);
-      expect(normalizeByBands(10, BANDS.OCIR)).toBe(25);
     });
     it('clamps out-of-range values', () => {
       expect(normalizeByBands(-5, BANDS.PHQ9)).toBe(0);
@@ -76,6 +77,8 @@ describe('FusionService', () => {
   it('levels: <25 Low, <50 Mild, <75 Moderate, else High', () => {
     expect([24, 25, 49, 50, 74, 75].map(levelOf)).toEqual(['Low', 'Mild', 'Mild', 'Moderate', 'Moderate', 'High']);
   });
+
+  const extra = (payload: object): SignalInput => ({ modality: 'TEXT', payload, createdAt: new Date(NOW.getTime() - H) });
 
   describe('weighted combination (hand-computed)', () => {
     it('questionnaire alone: PHQ-9 total 12 -> depression 50, high confidence', () => {
@@ -88,7 +91,7 @@ describe('FusionService', () => {
       ]);
     });
 
-    it('questionnaire + text: weights 0.7/0.2 renormalize to 0.778/0.222 -> 0.778*50 + 0.222*60 = 52.2 -> 52', () => {
+    it('questionnaire + text: no photo, so 0.8*50 + 0.2*60 = 52', () => {
       expect(run([q('PHQ9', 12)], [text({ dep: 0.6 })]).depressionRisk).toBe(52);
     });
 
@@ -120,16 +123,55 @@ describe('FusionService', () => {
       expect(r.stressRisk).toBe(60); // bottom of severe
     });
 
-    it('OCD comes only from OCI-R; text and face do not touch it', () => {
-      expect(run([], [text({ dep: 1, anx: 1, str: 1 }), face({ sad: 1, fear: 1 })]).ocdRisk).toBeNull();
-      expect(run([q('OCIR', 21)], [text({ dep: 1 })]).ocdRisk).toBe(50);
+    it('OCD: 0.7*OCI-R + 0.2*text + 0.1*face distress', () => {
+      // OCI-R 28 -> 75; text 0.5 -> 50; sad 0.2 + fear 0.3 -> 50 => 52.5 + 10 + 5 = 67.5 -> 68
+      const r = run([q('OCIR', 28)], [extra({ ocdLanguageScore: 0.5 }), face({ sad: 0.2, fear: 0.3 })]);
+      expect(r.ocdRisk).toBe(68);
+      expect(r.breakdown.conditions.ocd!.sources.map((s) => s.weight)).toEqual([0.7, 0.2, 0.1]);
+      expect(r.breakdown.weights).toEqual({ questionnaire: 0.7, text: 0.2, facial: 0.1 });
+    });
+
+    it('OCD without a photo is 80/20: 0.8*75 + 0.2*50 = 70', () => {
+      const r = run([q('OCIR', 28)], [extra({ ocdLanguageScore: 0.5 })]);
+      expect(r.ocdRisk).toBe(70);
+      expect(r.breakdown.conditions.ocd!.sources.map((s) => s.weight)).toEqual([0.8, 0.2]);
+      expect(r.breakdown.weights).toEqual({ questionnaire: 0.8, text: 0.2, facial: 0 });
+    });
+
+    it('a photo alone gives no OCD or bipolar result', () => {
+      const r = run([], [face({ sad: 0.9, fear: 0.1 })]);
+      expect(r.breakdown.conditions.ocd).toBeUndefined();
+      expect(r.breakdown.conditions.bipolar).toBeUndefined();
+    });
+
+    it('depression language alone does not count towards OCD', () => {
+      expect(run([], [text({ dep: 1 })]).ocdRisk).toBeNull();
+    });
+
+    it('bipolar averages MDQ and HCL-32, and a high MDQ count without the full rule stays below the middle', () => {
+      const mdq = (positive: boolean) => ({ ...q('MDQ', 13), subscores: { screenPositive: positive } });
+      expect(run([mdq(true)]).breakdown.conditions.bipolar!.risk).toBe(100);
+      expect(run([mdq(false)]).breakdown.conditions.bipolar!.risk).toBe(49);
+      expect(run([mdq(true), q('HCL32', 14)]).breakdown.conditions.bipolar!.risk).toBe(75);
+    });
+
+    it('calm words and a calm face never hide a high questionnaire: a therapist is still suggested', () => {
+      const r = run([q('OCIR', 16)], [extra({ ocdLanguageScore: 0 }), face({ sad: 0, fear: 0 })]);
+      expect(r.ocdRisk).toBe(35);
+      expect(r.breakdown.recommendations.map((x) => x.id)).toContain('book_therapist');
+    });
+
+    it('reports only the conditions asked for', () => {
+      const r = svc.computeRiskIndicator({ questionnaires: [q('PHQ9', 12), q('OCIR', 16)], signals: [], conditions: ['ocd', 'bipolar'] }, NOW);
+      expect(Object.keys(r.breakdown.conditions)).toEqual(['ocd']);
+      expect(r.depressionRisk).toBeNull();
     });
 
     it('stress comes from DASS-21 and text only (no facial contribution)', () => {
       const r = run([], [face({ sad: 1, fear: 1, angry: 1 })]);
       expect(r.stressRisk).toBeNull();
       const withText = run([dass(0, 0, 26)], [text({ str: 0.5 }), face({ angry: 1 })]);
-      // stress: DASS 26 -> 60 (weight 0.7/0.9), text 50 (0.2/0.9) => 46.67 + 11.11 = 57.8 -> 58
+      // stress: no facial source, so DASS 26 -> 60 * 0.8 + text 50 * 0.2 = 58
       expect(withText.stressRisk).toBe(58);
       expect(withText.breakdown.conditions.stress!.sources.map((s) => s.source)).toEqual(['questionnaire', 'text']);
     });
@@ -169,7 +211,7 @@ describe('FusionService', () => {
     it('DASS-21 counts for 7 days, OCI-R for 30', () => {
       expect(run([dass(20, 0, 0, 6 * D)]).depressionRisk).toBe(60);
       expect(run([dass(20, 0, 0, 8 * D)]).depressionRisk).toBeNull();
-      expect(run([q('OCIR', 21, 29 * D)]).ocdRisk).toBe(50);
+      expect(run([q('OCIR', 16, 29 * D)]).ocdRisk).toBe(50);
       expect(run([q('OCIR', 21, 31 * D)]).ocdRisk).toBeNull();
     });
     it('signals count for 24 hours', () => {

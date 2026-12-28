@@ -47,7 +47,7 @@ export class MoodService {
       'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
       'CRISIS_DETECTED',
     );
-    await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'mood');
+    await this.notificationService.alertSupporters(userId, 'mood', note);
     return { ...log, crisisSupport: MOOD_CRISIS_SUPPORT, ...(sleepNotice && { sleepNotice }) };
   }
 

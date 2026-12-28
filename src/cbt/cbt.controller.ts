@@ -16,6 +16,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Pathway, Role } from 'src/types/enums';
 import { CreateExerciseDto } from './dto/create-exercise.dto';
 import { CompleteExerciseDto } from './dto/complete-exercise.dto';
+import { ThinkingPatternDto } from './dto/thinking-pattern.dto';
 import { ActivityEntryDto } from './dto/activity-entry.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -63,6 +64,14 @@ export class CbtController {
   @Post()
   create(@Body() dto: CreateExerciseDto) {
     return this.cbtService.create(dto);
+  }
+
+  /** Suggests thinking patterns for one written thought (Thought Record). Nothing is stored. */
+  @Roles(Role.PATIENT)
+  @UseGuards(RolesGuard)
+  @Post('thinking-pattern')
+  thinkingPattern(@Request() req, @Body() dto: ThinkingPatternDto) {
+    return this.cbtService.spotThinkingPattern(req.user.id, dto.thought, dto.situation);
   }
 
   @Roles(Role.PATIENT)

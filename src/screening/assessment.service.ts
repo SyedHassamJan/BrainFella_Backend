@@ -1,6 +1,7 @@
 import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
+import { ACTIVE_QUESTIONNAIRES } from 'src/common/scope';
 import { FUSION } from './fusion/fusion.config';
 import { FusionService } from './fusion/fusion.service';
 import { SignalService } from './signal.service';
@@ -25,7 +26,7 @@ export class AssessmentService {
     const longest = Math.max(...Object.values(FUSION.windowMs));
     const [questionnaires, signals, user] = await Promise.all([
       this.prisma.questionnaireResponse.findMany({
-        where: { userId, createdAt: { gte: new Date(now.getTime() - longest) } },
+        where: { userId, type: { in: ACTIVE_QUESTIONNAIRES }, createdAt: { gte: new Date(now.getTime() - longest) } },
         orderBy: { createdAt: 'desc' },
       }),
       this.signals.getRecent(userId, new Date(now.getTime() - FUSION.windowMs.signals)),
@@ -43,15 +44,17 @@ export class AssessmentService {
         })),
         signals,
         // Camera off: facial signals carry no weight (the camera is an optional input, report §1.2).
+        conditions: ['ocd', 'bipolar'],
         disabledSources: user?.cameraAnalysisEnabled === false ? ['facial'] : [],
       },
       now,
     );
 
-    const anyRisk = [result.depressionRisk, result.anxietyRisk, result.stressRisk, result.ocdRisk].some((r) => r !== null);
+    // Bipolar has no column of its own: it lives in breakdown.conditions.
+    const anyRisk = Object.keys(result.breakdown.conditions).length > 0;
     if (!anyRisk && !result.crisisFlag) {
       throw new UnprocessableEntityException(
-        'No recent screening data to assess. Complete a questionnaire, or record text, voice or a face capture first.',
+        'No recent screening data to assess. Complete a questionnaire, or add a few words, a voice clip or a photo first.',
       );
     }
 

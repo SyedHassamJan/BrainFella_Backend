@@ -25,6 +25,8 @@ const ZEROSHOT_LABELS = {
   depression: 'feeling depressed, sad, or hopeless',
   anxiety: 'feeling anxious, worried, or afraid',
   stress: 'feeling stressed, overwhelmed, or under pressure',
+  ocd: 'having unwanted thoughts that keep coming back, or repeatedly checking, washing, or counting',
+  bipolar: 'feeling unusually energetic, sleeping very little, or having racing thoughts',
 } as const;
 
 const MAX_MODEL_CHARS = 2000; // ~500 tokens; longer input is truncated for the models only
@@ -47,6 +49,8 @@ export interface TextAnalysisResult {
   depressionLanguageScore: number | null;
   anxietyLanguageScore: number | null;
   stressLanguageScore: number | null;
+  ocdLanguageScore: number | null;
+  bipolarLanguageScore: number | null;
   /** Signals whose model call failed, so callers can tell "low" from "missing". */
   unavailableSignals: string[];
   crisisFlag: boolean;
@@ -82,6 +86,8 @@ export class TextAnalysisService {
       depressionLanguageScore: null,
       anxietyLanguageScore: null,
       stressLanguageScore: null,
+      ocdLanguageScore: null,
+      bipolarLanguageScore: null,
       unavailableSignals: [] as string[],
       models,
       note: NOTE,
@@ -97,7 +103,7 @@ export class TextAnalysisService {
         'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
         'CRISIS_DETECTED',
       );
-      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'screening');
+      await this.notificationService.alertSupporters(userId, 'screening');
     }
     const crisis = crisisFlag ? { crisisFlag, crisisSupport: CRISIS_SUPPORT } : { crisisFlag };
 
@@ -162,6 +168,8 @@ export class TextAnalysisService {
     result.depressionLanguageScore = pick('depression');
     result.anxietyLanguageScore = pick('anxiety');
     result.stressLanguageScore = pick('stress');
+    result.ocdLanguageScore = pick('ocd');
+    result.bipolarLanguageScore = pick('bipolar');
     if (result.depressionLanguageScore === null) {
       this.markFailed(result, 'languageSignals', zeroShotRes);
     }

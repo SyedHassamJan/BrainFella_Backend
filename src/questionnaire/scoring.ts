@@ -75,7 +75,10 @@ function scoreGad7(answers: number[]): ScoringResult {
 }
 
 // OCI-R — Foa et al. (2002): 18 items scored 0–4, total 0–72; a total of 21
-// or more is the published clinical cutoff. Six 3-item subscales.
+// or more is the published clinical cutoff. Six 3-item subscales. The severity
+// label follows the published benchmarks of Abramovitch et al. (2020): 0-15 mild,
+// 16-27 moderate, 28-72 severe. (The label changed on 2026-12-17; the score did
+// not, so the scoring version stays the same and old results stay comparable.)
 const OCIR_SUBSCALES: Record<string, number[]> = {
   washing: [5, 11, 17],
   obsessing: [6, 12, 18],
@@ -84,7 +87,17 @@ const OCIR_SUBSCALES: Record<string, number[]> = {
   checking: [2, 8, 14],
   neutralizing: [4, 10, 16],
 };
-const OCIR_CUTOFF = 21;
+export const OCIR_CUTOFF = 21;
+
+export const ocirSeverity = (score: number) =>
+  band(
+    score,
+    [
+      [15, 'Mild'],
+      [27, 'Moderate'],
+    ],
+    'Severe',
+  ) as 'Mild' | 'Moderate' | 'Severe';
 
 function scoreOcir(answers: number[]): ScoringResult {
   const score = answers.reduce((a, b) => a + b, 0);
@@ -96,8 +109,7 @@ function scoreOcir(answers: number[]): ScoringResult {
   );
   return {
     score,
-    severityLabel:
-      score >= OCIR_CUTOFF ? 'Clinical range' : 'Below clinical cutoff',
+    severityLabel: ocirSeverity(score),
     subscores,
     crisisFlag: false,
   };

@@ -3,7 +3,8 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
 import { NotificationService } from 'src/notification/notification.service';
-import { escapeHtml } from 'src/common/mail.service';
+import { MailService, escapeHtml } from 'src/common/mail.service';
+import { guardianDailyEmail } from 'src/notification/guardian-mail';
 import * as nodemailer from 'nodemailer';
 import { EmotionLabel } from 'src/types/enums';
 
@@ -14,7 +15,68 @@ export class ReportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
+    private readonly mail: MailService,
   ) {}
+
+  // ── Cron: every evening at 8 pm, Pakistan time ──────────────────────────
+  /** Only for patients who turned on DAILY_SUMMARY, and only on days they used the app. Numbers only. */
+  @Cron('0 20 * * *', { name: 'daily-guardian-summary', timeZone: 'Asia/Karachi' })
+  async dailySummaryJob() {
+    await this.sendDailySummaries(); // separate, so the scheduler can never pass its own argument in as `now`
+  }
+
+  async sendDailySummaries(now: Date = new Date()): Promise<number> {
+    const links = await this.prisma.guardianLink.findMany({
+      where: { permissions: { has: 'DAILY_SUMMARY' }, patient: { isActive: true, role: 'PATIENT' } },
+      include: { patient: { select: { name: true } }, guardian: { select: { name: true, email: true, isActive: true } } },
+    });
+    let sent = 0;
+    for (const link of links) {
+      try {
+        if (await this.sendDailySummary(link, now)) sent += 1;
+      } catch (e) {
+        this.logger.error(`daily summary failed for patient ${link.patientId}: ${(e as Error).message}`);
+      }
+    }
+    this.logger.log(`daily summaries sent: ${sent}`);
+    return sent;
+  }
+
+  private async sendDailySummary(
+    link: {
+      patientId: string;
+      guardianEmail: string;
+      guardianName: string | null;
+      patient: { name: string };
+      guardian: { name: string; email: string; isActive: boolean } | null;
+    },
+    now: Date,
+  ): Promise<boolean> {
+    const userId = link.patientId;
+    const range = { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000), lte: now };
+    const [moods, journalEntries, completions, entries, crisis] = await Promise.all([
+      this.prisma.moodLog.findMany({ where: { userId, loggedAt: range }, select: { mood: true } }),
+      this.prisma.journalEntry.count({ where: { userId, createdAt: range } }),
+      this.prisma.exerciseCompletion.count({ where: { userId, completedAt: range } }),
+      this.prisma.activityEntry.count({ where: { userId, createdAt: range } }),
+      this.prisma.notification.count({ where: { userId, type: 'CRISIS_DETECTED', createdAt: range } }),
+    ]);
+    const activities = completions + entries;
+    if (!moods.length && !journalEntries && !activities && !crisis) return false;
+
+    const counts = new Map<string, number>();
+    for (const m of moods) counts.set(m.mood, (counts.get(m.mood) ?? 0) + 1);
+    const mainMood = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const joined = link.guardian?.isActive ? link.guardian : null;
+    return this.mail.send({
+      to: joined?.email ?? link.guardianEmail,
+      ...guardianDailyEmail({
+        guardianName: link.guardianName || joined?.name || null,
+        patientName: link.patient.name?.trim() || 'the person you support',
+        numbers: { checkIns: moods.length, mainMood, journalEntries, activities, neededSupport: crisis > 0 },
+      }),
+    });
+  }
 
   // ── Cron: Every Sunday at midnight ──────────────────────────────────────
   @Cron('0 0 * * 0', { name: 'weekly-report-generation' })

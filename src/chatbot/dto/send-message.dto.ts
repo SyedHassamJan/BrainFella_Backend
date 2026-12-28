@@ -1,4 +1,5 @@
-import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { ACTIVE_PATHWAYS } from 'src/common/scope';
 import { Pathway } from 'src/types/enums';
 
 export class SendMessageDto {
@@ -13,8 +14,8 @@ export class SendMessageDto {
 }
 
 export class StartSessionDto {
-  /** Optional: talk through a support pathway (OCD, BIPOLAR, PSYCHOSIS). */
+  /** Optional: talk through a support pathway (OCD, BIPOLAR). */
   @IsOptional()
-  @IsEnum(Pathway)
+  @IsIn(ACTIVE_PATHWAYS)
   pathway?: Pathway;
 }

@@ -75,15 +75,13 @@ describe('questionnaire scoring', () => {
   });
 
   describe('OCI-R', () => {
-    it('applies the cutoff of 21', () => {
-      const at20 = [...fill(5, 4), ...fill(13, 0)];
-      const at21 = [...fill(5, 4), 1, ...fill(12, 0)];
-      expect(scoreQuestionnaire('OCIR', at20).severityLabel).toBe(
-        'Below clinical cutoff',
-      );
-      expect(scoreQuestionnaire('OCIR', at21).severityLabel).toBe(
-        'Clinical range',
-      );
+    it.each([
+      [0, 'Mild'], [15, 'Mild'], [16, 'Moderate'], [27, 'Moderate'], [28, 'Severe'], [72, 'Severe'],
+    ])('total %i is in the published "%s" range', (total, label) => {
+      const answers = fill(18, 0).map((_, i) => Math.min(4, Math.max(0, total - i * 4)));
+      expect(scoreQuestionnaire('OCIR', answers)).toMatchObject({ score: total, severityLabel: label });
+    });
+    it('reaches the maximum of 72', () => {
       expect(scoreQuestionnaire('OCIR', fill(18, 4)).score).toBe(72);
     });
     it('computes the six subscales from the right items', () => {

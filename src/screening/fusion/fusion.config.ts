@@ -20,6 +20,11 @@ export const FUSION = {
    *  - facial:        pretrained facial-expression model (smallest adjustment)
    */
   weights: { questionnaire: 0.7, text: 0.2, facial: 0.1 },
+  /**
+   * Used when there is no facial signal (camera switched off, or simply not
+   * used): the questionnaire takes over the face's share, so it is 80/20.
+   */
+  weightsWithoutFace: { questionnaire: 0.8, text: 0.2, facial: 0 },
 
   /**
    * Without a validated questionnaire behind it, a risk is capped here and
@@ -36,6 +41,8 @@ export const FUSION = {
     GAD7: 14 * DAY, // GAD-7 asks about the last 2 weeks
     DASS21: 7 * DAY, // DASS-21 asks about the past week
     OCIR: 30 * DAY, // OCI-R asks about the past month
+    MDQ: 30 * DAY, // MDQ and HCL-32 ask about a lifetime; 30 days keeps them in step with the OCI-R
+    HCL32: 30 * DAY,
     signals: 24 * HOUR, // facial / voice / text signals
   },
 
@@ -57,13 +64,17 @@ export type Band = [number, number, number, number];
  * linear across its PUBLISHED severity bands so a "moderate" result lands
  * near the middle of the scale (rather than raw/max, which would understate
  * it). Band edges: PHQ-9 Kroenke et al. 2001; GAD-7 Spitzer et al. 2006;
- * OCI-R Foa et al. 2002 (>= 21 is the clinical cutoff, placed at 50);
+ * OCI-R Abramovitch et al. 2020 (its mild / moderate / severe land on the same
+ * words here, so the combined indicator never renames the official severity);
+ * MDQ and HCL-32 publish no severity, only a cut-off, which is placed at 50;
  * DASS-21 Lovibond & Lovibond 1995 (scores already multiplied by 2).
  */
 export const BANDS: {
   PHQ9: Band[];
   GAD7: Band[];
   OCIR: Band[];
+  MDQ: Band[];
+  HCL32: Band[];
   DASS21: Record<'depression' | 'anxiety' | 'stress', Band[]>;
 } = {
   PHQ9: [
@@ -80,8 +91,17 @@ export const BANDS: {
     [15, 21, 75, 100], // severe
   ],
   OCIR: [
-    [0, 20, 0, 50], // below the clinical cutoff
-    [21, 72, 50, 100], // clinical range
+    [0, 15, 0, 49], // mild
+    [16, 27, 50, 74], // moderate
+    [28, 72, 75, 100], // severe
+  ],
+  MDQ: [
+    [0, 6, 0, 49],
+    [7, 13, 50, 100], // 7 or more events; held at 49 unless the whole screening rule is met
+  ],
+  HCL32: [
+    [0, 13, 0, 49],
+    [14, 32, 50, 100], // at or above the cut-off
   ],
   DASS21: {
     depression: [
@@ -108,9 +128,9 @@ export const BANDS: {
   },
 };
 
-export type Condition = 'depression' | 'anxiety' | 'stress' | 'ocd';
+export type Condition = 'depression' | 'anxiety' | 'stress' | 'ocd' | 'bipolar';
 
-export const QUESTIONNAIRE_TYPES: QuestionnaireType[] = ['PHQ9', 'GAD7', 'DASS21', 'OCIR'];
+export const QUESTIONNAIRE_TYPES: QuestionnaireType[] = ['PHQ9', 'GAD7', 'DASS21', 'OCIR', 'MDQ', 'HCL32'];
 
 export const DISCLAIMER =
   'This is a screening result (a risk indicator), not a medical diagnosis and not the output of a trained prediction model. It combines self-report questionnaires with signals from pretrained models using fixed rules. Please speak with a qualified professional about your results.';

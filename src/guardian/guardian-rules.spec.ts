@@ -11,8 +11,12 @@ describe('guardian permissions', () => {
   it('keeps only known keys, once, in a stable order', () => {
     expect(cleanPermissions(['APPOINTMENTS', 'JOURNAL', 'MOOD_SLEEP', 'MOOD_SLEEP'])).toEqual(['MOOD_SLEEP', 'APPOINTMENTS']);
   });
-  it('never offers private content as a category', () => {
+  it('never offers private content as a category to browse', () => {
     expect(GUARDIAN_PERMISSION_KEYS.join(' ')).not.toMatch(/JOURNAL|CHAT|NOTE|QUESTIONNAIRE|ANSWER/);
+  });
+  it('sharing crisis words needs the crisis email itself to be on', () => {
+    expect(cleanPermissions(['CRISIS_WORDS'])).toEqual([]);
+    expect(cleanPermissions(['CRISIS_WORDS', 'CRISIS_ALERT'])).toEqual(['CRISIS_ALERT', 'CRISIS_WORDS']);
   });
   it('normalizes invite codes typed with spaces, dashes or lowercase', () => {
     expect(normalizeInviteCode(' ab3d-ef9h ')).toBe('AB3DEF9H');

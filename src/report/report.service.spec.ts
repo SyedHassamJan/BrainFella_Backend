@@ -37,7 +37,7 @@ describe('ReportService weekly email: user-controlled text is HTML-escaped', () 
     sendMail.mockReset().mockResolvedValue({});
     createTransport.mockReset().mockReturnValue({ sendMail });
     prisma = { user: { findUnique: jest.fn() } };
-    service = new ReportService(prisma, { createNotification: jest.fn() } as any);
+    service = new ReportService(prisma, { createNotification: jest.fn() } as any, { send: jest.fn() } as any);
   });
   afterEach(() => {
     delete process.env.MAIL_USER;

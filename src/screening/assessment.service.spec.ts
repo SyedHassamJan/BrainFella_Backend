@@ -7,8 +7,8 @@ describe('AssessmentService', () => {
   let signals: { getRecent: jest.Mock };
   let service: AssessmentService;
 
-  const phq9Row = (score: number, answers = Array(9).fill(0)) => ({
-    type: 'PHQ9',
+  const ocirRow = (score: number, answers = Array(18).fill(0)) => ({
+    type: 'OCIR',
     score,
     answers,
     subscores: null,
@@ -31,7 +31,7 @@ describe('AssessmentService', () => {
   });
 
   it('passes the camera setting to the fusion layer: off means facial carries no weight', async () => {
-    prisma.questionnaireResponse.findMany.mockResolvedValue([phq9Row(12)]);
+    prisma.questionnaireResponse.findMany.mockResolvedValue([ocirRow(16)]);
     prisma.user.findUnique.mockResolvedValue({ cameraAnalysisEnabled: false });
     signals.getRecent.mockResolvedValue([
       { modality: 'FACIAL', createdAt: new Date(), payload: { emotionScores: { sad: 0.95 }, eyeContact: true, headPose: { yaw: 0, pitch: 0, roll: 0 } } },
@@ -43,24 +43,24 @@ describe('AssessmentService', () => {
   });
 
   it('scopes every read to the requesting user', async () => {
-    prisma.questionnaireResponse.findMany.mockResolvedValue([phq9Row(12)]);
+    prisma.questionnaireResponse.findMany.mockResolvedValue([ocirRow(16)]);
     await service.assess('u1');
     expect(prisma.questionnaireResponse.findMany.mock.calls[0][0].where.userId).toBe('u1');
     expect(signals.getRecent.mock.calls[0][0]).toBe('u1');
   });
 
   it('fuses the stored inputs and persists the result', async () => {
-    prisma.questionnaireResponse.findMany.mockResolvedValue([phq9Row(12)]);
+    prisma.questionnaireResponse.findMany.mockResolvedValue([ocirRow(16)]);
     const r = await service.assess('u1');
-    expect(r.depressionRisk).toBe(50);
+    expect(r.ocdRisk).toBe(50);
     expect(r.id).toBe('ra1');
     const saved = prisma.riskAssessment.create.mock.calls[0][0].data;
     expect(saved).toMatchObject({
       userId: 'u1',
-      depressionRisk: 50,
+      ocdRisk: 50,
       anxietyRisk: null,
       stressRisk: null,
-      ocdRisk: null,
+      depressionRisk: null,
       crisisFlag: false,
       confidence: 'high',
       inputsUsed: ['questionnaire'],
@@ -79,7 +79,7 @@ describe('AssessmentService', () => {
     ]);
     const r = await service.assess('u1');
     expect(r.crisisFlag).toBe(true);
-    expect(r.depressionRisk).toBeNull();
+    expect(r.ocdRisk).toBeNull();
     expect(prisma.riskAssessment.create.mock.calls[0][0].data.crisisFlag).toBe(true);
   });
 

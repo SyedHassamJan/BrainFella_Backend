@@ -21,10 +21,10 @@ export function groqModel(): string {
  * used: reasoning models also return a separate `reasoning` field, which is
  * deliberately never shown to the user.
  */
-export async function groqChat(messages: GroqMessage[], opts: { maxTokens?: number; timeoutMs?: number } = {}): Promise<string> {
+export async function groqChat(messages: GroqMessage[], opts: { maxTokens?: number; timeoutMs?: number; temperature?: number; model?: string } = {}): Promise<string> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new Error('GROQ_API_KEY is not set');
-  const model = groqModel();
+  const model = opts.model ?? groqModel();
 
   const res = await fetch(GROQ_URL, {
     method: 'POST',
@@ -32,7 +32,7 @@ export async function groqChat(messages: GroqMessage[], opts: { maxTokens?: numb
     body: JSON.stringify({
       model,
       messages,
-      temperature: 0.7,
+      temperature: opts.temperature ?? 0.7,
       // Reasoning models spend part of this budget on hidden reasoning, so it is generous.
       max_completion_tokens: opts.maxTokens ?? 700,
       ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { ACTIVE_PATHWAYS, ACTIVE_QUESTIONNAIRES } from 'src/common/scope';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
 import {
   RECOMMENDATION_WINDOW_DAYS,
@@ -30,7 +31,8 @@ export class RecommendationService {
 
   /** The rule table, for clinicians reviewing the mapping itself. */
   listRules() {
-    return RULES.map(({ id, when, suggests }) => ({ id, when, suggests }));
+    const retired = /^(phq9|gad7|dass|pq16|psy)-/; // scales and pathway out of scope (common/scope.ts)
+    return RULES.filter((r) => !retired.test(r.id)).map(({ id, when, suggests }) => ({ id, when, suggests }));
   }
 
   /** The patient's own suggestions. A suggestion a clinician marked not appropriate is hidden. */
@@ -140,12 +142,12 @@ export class RecommendationService {
     const sleepSince = new Date(now.getTime() - 14 * DAY);
     const [questionnaires, pathways, shortSleepNights] = await Promise.all([
       this.prisma.questionnaireResponse.findMany({
-        where: { userId, createdAt: { gte: since, lte: now } },
+        where: { userId, type: { in: ACTIVE_QUESTIONNAIRES }, createdAt: { gte: since, lte: now } },
         orderBy: { createdAt: 'desc' },
         select: { id: true, type: true, score: true, severityLabel: true, subscores: true, answers: true, createdAt: true },
       }),
       this.prisma.pathwayAssessment.findMany({
-        where: { userId, createdAt: { gte: since, lte: now } },
+        where: { userId, pathway: { in: ACTIVE_PATHWAYS }, createdAt: { gte: since, lte: now } },
         orderBy: { createdAt: 'desc' },
         select: { id: true, pathway: true, answers: true, nextStep: true, createdAt: true },
       }),

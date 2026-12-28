@@ -10,6 +10,7 @@ import { PATHWAYS } from 'src/pathway/pathway-content';
 import { NEXT_STEP_TEXT, NextStep } from 'src/pathway/pathway-rules';
 import { Pathway } from 'src/types/enums';
 import {
+  EMAIL_PERMISSION_KEYS,
   GUARDIAN_PERMISSIONS,
   GUARDIAN_PERMISSION_KEYS,
   GuardianPermission,
@@ -196,7 +197,7 @@ export class GuardianService {
       name: l.patient.name,
       relationship: l.relationship,
       acceptedAt: l.acceptedAt,
-      permissions: cleanPermissions(l.permissions).map((key) => ({ key, label: GUARDIAN_PERMISSIONS[key].label })),
+      permissions: cleanPermissions(l.permissions).filter((k) => !EMAIL_PERMISSION_KEYS.includes(k)).map((key) => ({ key, label: GUARDIAN_PERMISSIONS[key].label })),
     }));
   }
 
@@ -259,8 +260,8 @@ export class GuardianService {
     return {
       patient,
       relationship: link.relationship,
-      shared: [...allowed].map((key) => ({ key, label: GUARDIAN_PERMISSIONS[key].label })),
-      notShared: GUARDIAN_PERMISSION_KEYS.filter((k) => !allowed.has(k)).map((key) => ({ key, label: GUARDIAN_PERMISSIONS[key].label })),
+      shared: [...allowed].filter((k) => !EMAIL_PERMISSION_KEYS.includes(k)).map((key) => ({ key, label: GUARDIAN_PERMISSIONS[key].label })),
+      notShared: GUARDIAN_PERMISSION_KEYS.filter((k) => !allowed.has(k) && !EMAIL_PERMISSION_KEYS.includes(k)).map((key) => ({ key, label: GUARDIAN_PERMISSIONS[key].label })),
       checkIns,
       pathways: pathways?.map((p) => ({
         id: p.id,
@@ -272,7 +273,7 @@ export class GuardianService {
       })) ?? null,
       activities: activityRows,
       appointments: appointments?.map((a) => ({ id: a.id, scheduledAt: a.scheduledAt, status: a.status, sessionType: a.sessionType, therapistName: a.therapist.name })) ?? null,
-      note: 'You see only what they chose to share. Journal entries, chats, notes and questionnaire answers are never shared with guardians.',
+      note: 'You see only what they chose to share. Journal entries, chats, notes and questionnaire answers are never shown here.',
     };
   }
 

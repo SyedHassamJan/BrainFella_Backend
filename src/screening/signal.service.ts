@@ -17,6 +17,8 @@ function textPayload(r: TextAnalysisResult, source: 'typed' | 'voice') {
     depressionLanguageScore: r.depressionLanguageScore,
     anxietyLanguageScore: r.anxietyLanguageScore,
     stressLanguageScore: r.stressLanguageScore,
+    ocdLanguageScore: r.ocdLanguageScore,
+    bipolarLanguageScore: r.bipolarLanguageScore,
     crisisFlag: r.crisisFlag,
   };
 }

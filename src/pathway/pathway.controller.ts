@@ -2,14 +2,15 @@ import { Body, Controller, Get, Param, ParseEnumPipe, Patch, Post, Query, Reques
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { ActivePathwayPipe } from 'src/common/scope';
 import { Pathway, Role } from 'src/types/enums';
 import { PathwayService } from './pathway.service';
 import { ReviewPathwayDto, SubmitPathwayDto } from './dto/submit-pathway.dto';
 
-const pathwayPipe = new ParseEnumPipe(Pathway);
+const pathwayPipe = new ActivePathwayPipe();
 
 /**
- * Disorder-specific support pathways (OCD, bipolar-related, psychosis-related concerns): fixed
+ * Disorder-specific support pathways (OCD and bipolar-related concerns): fixed
  * guided questions → rule-based next step → source-labelled summary.
  * Screening support only, never a diagnosis.
  */

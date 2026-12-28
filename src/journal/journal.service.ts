@@ -73,13 +73,14 @@ export class JournalService {
     }
   }
 
-  checkCrisis(text: string): boolean {
-    return containsCrisisKeywords(text);
+  /** The title counts too: some people put the hardest part there. */
+  checkCrisis(content: string, title?: string | null): boolean {
+    return containsCrisisKeywords(content) || (!!title && containsCrisisKeywords(title));
   }
 
   async create(userId: string, dto: CreateJournalDto) {
     const { emotion, score } = await this.detectEmotion(dto.content);
-    const isCrisis = this.checkCrisis(dto.content);
+    const isCrisis = this.checkCrisis(dto.content, dto.title);
 
     const entry = await this.prisma.journalEntry.create({
       data: {
@@ -99,7 +100,7 @@ export class JournalService {
         'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
         'CRISIS_DETECTED',
       );
-      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'journal');
+      await this.notificationService.alertSupporters(userId, 'journal', [dto.title, dto.content].filter(Boolean).join('\n\n'));
     }
 
     return entry;
@@ -145,26 +146,28 @@ export class JournalService {
     // Edited content gets the same checks as new content: otherwise crisis words
     // added in an edit would raise no alert, and the old emotion would stay.
     const contentChanged = dto.content !== undefined && dto.content !== entry.content;
-    const analysis = contentChanged
-      ? { ...(await this.detectEmotion(dto.content!)), isCrisis: this.checkCrisis(dto.content!) }
-      : null;
+    const titleChanged = dto.title !== undefined && dto.title !== entry.title;
+    const emotion = contentChanged ? await this.detectEmotion(dto.content!) : null;
+    const isCrisis =
+      contentChanged || titleChanged ? this.checkCrisis(dto.content ?? entry.content, dto.title ?? entry.title) : entry.isCrisis;
     const updated = await this.prisma.journalEntry.update({
       where: { id },
       data: {
         ...(dto.title !== undefined && { title: dto.title }),
         ...(dto.content !== undefined && { content: dto.content }),
-        ...(analysis && { detectedEmotion: analysis.emotion, emotionScore: analysis.score, isCrisis: analysis.isCrisis }),
+        ...(emotion && { detectedEmotion: emotion.emotion, emotionScore: emotion.score }),
+        ...((contentChanged || titleChanged) && { isCrisis }),
       },
     });
     // Alert only when an edit newly turns an entry into a crisis entry.
-    if (analysis?.isCrisis && !entry.isCrisis) {
+    if (isCrisis && !entry.isCrisis) {
       await this.notificationService.createNotification(
         userId,
         'Crisis Detected',
         'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
         'CRISIS_DETECTED',
       );
-      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'journal');
+      await this.notificationService.alertSupporters(userId, 'journal', [updated.title, updated.content].filter(Boolean).join('\n\n'));
     }
     return updated;
   }

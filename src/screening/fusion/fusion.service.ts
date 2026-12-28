@@ -21,7 +21,8 @@ import {
  *
  *  - questionnaire severity bands carry the most weight (validated instruments)
  *  - text and facial signals contribute a smaller adjustment
- *  - missing or switched-off inputs simply do not contribute (weights renormalize)
+ *  - missing or switched-off inputs simply do not contribute: 70/20/10 with a
+ *    photo, 80/20 without one, renormalized over whatever is present
  *  - with no validated questionnaire behind it, a risk is capped and marked
  *    low-confidence
  *  - voice timing, eye contact and head pose are recorded but NOT scored: no
@@ -52,6 +53,8 @@ export interface FusionInputs {
    * and the remaining weights renormalize exactly as for a missing input.
    */
   disabledSources?: Source[];
+  /** Conditions to report (default: all). The app asks for OCD and bipolar only. */
+  conditions?: Condition[];
 }
 
 export type Level = 'Low' | 'Mild' | 'Moderate' | 'High';
@@ -95,7 +98,8 @@ export interface RiskIndicator {
   computedAt: Date;
   breakdown: {
     method: string;
-    weights: typeof FUSION.weights;
+    /** The weights that applied: 70/20/10 with a photo, 80/20 without one. */
+    weights: Record<Source, number>;
     /** Sources switched off by the user; they carried no weight. */
     disabledSources: Source[];
     noQuestionnaireCap: number;
@@ -111,7 +115,16 @@ export interface RiskIndicator {
   disclaimer: string;
 }
 
-const CONDITIONS: Condition[] = ['depression', 'anxiety', 'stress', 'ocd'];
+const CONDITIONS: Condition[] = ['depression', 'anxiety', 'stress', 'ocd', 'bipolar'];
+
+/** Where each condition's language score sits in a stored text signal. */
+const TEXT_KEY: Record<Condition, string> = {
+  depression: 'depressionLanguageScore',
+  anxiety: 'anxietyLanguageScore',
+  stress: 'stressLanguageScore',
+  ocd: 'ocdLanguageScore',
+  bipolar: 'bipolarLanguageScore',
+};
 
 /** Linear interpolation inside the band that contains `value` (clamped to the scale). */
 export function normalizeByBands(value: number, bands: Band[]): number {
@@ -149,6 +162,7 @@ export class FusionService {
       anxiety: [],
       stress: [],
       ocd: [],
+      bipolar: [],
     };
     const phq9 = latest.get('PHQ9');
     if (phq9) questionnaireScores.depression.push({ score: normalizeByBands(phq9.score, BANDS.PHQ9), label: `PHQ-9 total ${phq9.score}` });
@@ -156,6 +170,15 @@ export class FusionService {
     if (gad7) questionnaireScores.anxiety.push({ score: normalizeByBands(gad7.score, BANDS.GAD7), label: `GAD-7 total ${gad7.score}` });
     const ocir = latest.get('OCIR');
     if (ocir) questionnaireScores.ocd.push({ score: normalizeByBands(ocir.score, BANDS.OCIR), label: `OCI-R total ${ocir.score}` });
+    const mdq = latest.get('MDQ');
+    if (mdq) {
+      // The MDQ rule needs more than the number of events, so a high count alone stays below the middle.
+      const mapped = normalizeByBands(mdq.score, BANDS.MDQ);
+      const positive = (mdq.subscores as any)?.screenPositive === true;
+      questionnaireScores.bipolar.push({ score: positive ? mapped : Math.min(mapped, 49), label: `MDQ ${mdq.score} of 13, ${positive ? 'positive' : 'negative'} screen` });
+    }
+    const hcl = latest.get('HCL32');
+    if (hcl) questionnaireScores.bipolar.push({ score: normalizeByBands(hcl.score, BANDS.HCL32), label: `HCL-32 total ${hcl.score}` });
     const dass = latest.get('DASS21');
     if (dass && dass.subscores && typeof dass.subscores === 'object') {
       for (const c of ['depression', 'anxiety', 'stress'] as const) {
@@ -189,34 +212,43 @@ export class FusionService {
       const xs = faceSignals.map((s) => s.payload?.emotionScores?.[emotion]).filter((v): v is number => typeof v === 'number');
       return xs.length ? mean(xs) * 100 : null;
     };
-    const viaVoice = textSignals.some((s) => s.payload?.source === 'voice' && typeof s.payload?.depressionLanguageScore === 'number');
+    // A face cannot point to OCD or bipolar, so for those it only adds general distress (sadness plus fear).
+    const faceDistress = (): number | null => {
+      const sad = faceScore('sad');
+      const fear = faceScore('fear');
+      return sad === null && fear === null ? null : Math.min(100, (sad ?? 0) + (fear ?? 0));
+    };
+    const wanted = CONDITIONS.filter((c) => !inputs.conditions || inputs.conditions.includes(c));
+    const viaVoice = textSignals.some((s) => s.payload?.source === 'voice' && wanted.some((c) => typeof s.payload?.[TEXT_KEY[c]] === 'number'));
 
     // ---- 3. per-condition weighted combination over the sources present
     const conditions: Partial<Record<Condition, ConditionResult>> = {};
-    for (const c of CONDITIONS) {
+    for (const c of wanted) {
       const present: { source: Source; score: number; detail: string }[] = [];
       const q = questionnaireScores[c];
       if (q.length) present.push({ source: 'questionnaire', score: mean(q.map((x) => x.score)), detail: q.map((x) => x.label).join('; ') });
 
-      const textKey = { depression: 'depressionLanguageScore', anxiety: 'anxietyLanguageScore', stress: 'stressLanguageScore', ocd: '' }[c];
-      const t = textKey ? textScore(textKey) : null;
+      const t = textScore(TEXT_KEY[c]);
       if (t !== null) present.push({ source: 'text', score: t, detail: `zero-shot ${c} language signal (mean of ${textSignals.length} recent)` });
 
-      // Facial: sadness -> depression, fear -> anxiety. Nothing for stress or OCD.
-      const faceEmotion = { depression: 'sad', anxiety: 'fear', stress: '', ocd: '' }[c];
-      const f = faceEmotion ? faceScore(faceEmotion) : null;
+      // Facial: sadness -> depression, fear -> anxiety, both -> general distress for OCD and bipolar. Nothing for stress.
+      const faceEmotion = { depression: 'sad', anxiety: 'fear', stress: '', ocd: 'distress', bipolar: 'distress' }[c];
+      const f = faceEmotion === 'distress' ? faceDistress() : faceEmotion ? faceScore(faceEmotion) : null;
       if (f !== null) present.push({ source: 'facial', score: f, detail: `facial "${faceEmotion}" score (mean of ${faceSignals.length} recent)` });
 
       if (!present.length) continue;
+      // A face alone says nothing about OCD or bipolar: it needs a questionnaire or words beside it.
+      if (faceEmotion === 'distress' && present.every((p) => p.source === 'facial')) continue;
 
-      const total = present.reduce((sum, p) => sum + FUSION.weights[p.source], 0);
+      const weights: Record<Source, number> = f !== null ? FUSION.weights : FUSION.weightsWithoutFace;
+      const total = present.reduce((sum, p) => sum + weights[p.source], 0);
       const sources: SourceContribution[] = present.map((p) => ({
         source: p.source,
         score: round1(p.score),
-        weight: round3(FUSION.weights[p.source] / total),
+        weight: round3(weights[p.source] / total),
         detail: p.detail,
       }));
-      let risk = present.reduce((sum, p) => sum + (FUSION.weights[p.source] / total) * p.score, 0);
+      let risk = present.reduce((sum, p) => sum + (weights[p.source] / total) * p.score, 0);
       const hasQuestionnaire = q.length > 0;
       let capped = false;
       if (!hasQuestionnaire && risk > FUSION.noQuestionnaireCap) {
@@ -246,7 +278,7 @@ export class FusionService {
     const crisisFlag = crisisSources.length > 0;
 
     // ---- 5. assemble
-    const reported = CONDITIONS.filter((c) => conditions[c]);
+    const reported = wanted.filter((c) => conditions[c]);
     const inputsUsed: string[] = [];
     const used = (s: Source) => reported.some((c) => conditions[c]!.sources.some((x) => x.source === s));
     if (used('questionnaire')) inputsUsed.push('questionnaire');
@@ -283,7 +315,7 @@ export class FusionService {
       computedAt: now,
       breakdown: {
         method: 'rule-based weighted late fusion (not a trained model)',
-        weights: FUSION.weights,
+        weights: used('facial') ? FUSION.weights : FUSION.weightsWithoutFace,
         disabledSources: [...disabled],
         noQuestionnaireCap: FUSION.noQuestionnaireCap,
         conditions,
@@ -309,7 +341,10 @@ export class FusionService {
     const out: Recommendation[] = [];
     const anyScored = results.length > 0;
     const maxAll = results.length ? Math.max(...results.map((r) => r.risk)) : 0;
-    const backed = results.filter((r) => r.confidence === 'high').map((r) => r.risk);
+    // The questionnaire's own score counts too: calm words or a calm face must never hide a high questionnaire.
+    const backed = results
+      .filter((r) => r.confidence === 'high')
+      .map((r) => Math.max(r.risk, r.sources.find((s) => s.source === 'questionnaire')?.score ?? 0));
     const maxBacked = backed.length ? Math.max(...backed) : 0;
     const lowConfidence = results.some((r) => r.confidence === 'low');
     if (crisis) {
@@ -341,7 +376,7 @@ export class FusionService {
         id: 'complete_questionnaire',
         priority: 'normal',
         action: 'questionnaire',
-        text: 'For a more reliable result, complete the PHQ-9, GAD-7 or DASS-21 questionnaire. Scores without a questionnaire are capped and less certain.',
+        text: 'For a more reliable result, complete a questionnaire. Scores without a questionnaire are capped and less certain.',
       });
     }
     if (anyScored && maxAll < 25 && !crisis) {

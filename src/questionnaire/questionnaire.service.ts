@@ -4,6 +4,8 @@ import { NotificationService } from 'src/notification/notification.service';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
 import { QuestionnaireType } from 'src/types/enums';
 import { INSTRUMENTS, SCORING_VERSION } from './instruments';
+import { ACTIVE_QUESTIONNAIRES } from 'src/common/scope';
+import { interpret } from './interpretation';
 import { scoreQuestionnaire, validateAnswers } from './scoring';
 
 const DISCLAIMER =
@@ -52,22 +54,25 @@ export class QuestionnaireService {
         'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
         'CRISIS_DETECTED',
       );
-      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'questionnaire');
+      await this.notificationService.alertSupporters(userId, 'questionnaire');
     }
 
     return {
       ...record,
+      interpretation: interpret(type, score, subscores),
       crisisFlag,
       ...(crisisFlag && { crisisSupport: CRISIS_MESSAGE }),
       disclaimer: DISCLAIMER,
     };
   }
 
-  getMyHistory(userId: string, type?: QuestionnaireType) {
-    return this.prisma.questionnaireResponse.findMany({
-      where: { userId, ...(type && { type }) },
+  /** Newest first. Retired scales (common/scope.ts) are left out; each result carries what its score means. */
+  async getMyHistory(userId: string, type?: QuestionnaireType) {
+    const rows = await this.prisma.questionnaireResponse.findMany({
+      where: { userId, type: type ?? { in: ACTIVE_QUESTIONNAIRES } },
       orderBy: { createdAt: 'desc' },
     });
+    return rows.map((r) => ({ ...r, interpretation: interpret(r.type, r.score, r.subscores) }));
   }
 
   /**
@@ -80,7 +85,7 @@ export class QuestionnaireService {
     const version = SCORING_VERSION[type];
     const rows = await this.prisma.questionnaireResponse.findMany({
       where: { userId, type },
-      select: { id: true, score: true, severityLabel: true, entryMode: true, scoringVersion: true, createdAt: true },
+      select: { id: true, score: true, severityLabel: true, subscores: true, entryMode: true, scoringVersion: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
     });
     const same = rows.filter((r) => r.scoringVersion === version);
@@ -91,14 +96,19 @@ export class QuestionnaireService {
       measures: def.measures,
       scoringVersion: version,
       otherVersionCount: rows.length - same.length,
-      points: same.map((r, i) => ({
-        id: r.id,
-        takenAt: r.createdAt,
-        score: r.score,
-        result: r.severityLabel,
-        entryMode: r.entryMode,
-        changeFromPrevious: i === 0 ? null : r.score - same[i - 1].score,
-      })),
+      points: same.map((r, i) => {
+        const meaning = interpret(type, r.score, r.subscores);
+        return {
+          id: r.id,
+          takenAt: r.createdAt,
+          score: r.score,
+          maxScore: meaning?.maxScore ?? null,
+          cutoff: meaning?.cutoff ?? null,
+          result: meaning?.rating ?? r.severityLabel,
+          entryMode: r.entryMode,
+          changeFromPrevious: i === 0 ? null : r.score - same[i - 1].score,
+        };
+      }),
       note: 'A change in score is not a diagnosis or a measure of recovery. Discuss changes with a qualified professional.',
     };
   }

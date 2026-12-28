@@ -4,12 +4,12 @@ import { MoodService } from './mood.service';
 
 describe('MoodService.create', () => {
   let prisma: any;
-  let notifications: { createNotification: jest.Mock; notifyLinkedTherapistsOfCrisis: jest.Mock };
+  let notifications: { createNotification: jest.Mock; alertSupporters: jest.Mock };
   let service: MoodService;
 
   beforeEach(() => {
     prisma = { moodLog: { create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'm1', ...data })) } };
-    notifications = { createNotification: jest.fn().mockResolvedValue({}), notifyLinkedTherapistsOfCrisis: jest.fn().mockResolvedValue(0) };
+    notifications = { createNotification: jest.fn().mockResolvedValue({}), alertSupporters: jest.fn().mockResolvedValue(0) };
     service = new MoodService(prisma, notifications as any);
     jest.spyOn(hf, 'detectTextEmotion').mockResolvedValue(null);
   });
@@ -33,7 +33,7 @@ describe('MoodService.create', () => {
   it('a violent threat in the note is a crisis whatever mood is picked', async () => {
     const log: any = await service.create('u1', { mood: EmotionLabel.joy, intensity: 9, note: 'I will rape you' });
     expect(log.isCrisis).toBe(true);
-    expect(notifications.notifyLinkedTherapistsOfCrisis).toHaveBeenCalledWith('u1', 'mood');
+    expect(notifications.alertSupporters).toHaveBeenCalledWith('u1', 'mood', 'I will rape you');
   });
 
   it('"Calm" with an alarming note is still flagged, alerts the patient and linked therapists, and returns support text', async () => {
@@ -41,7 +41,7 @@ describe('MoodService.create', () => {
     expect(log.isCrisis).toBe(true);
     expect(log.crisisSupport).toMatch(/Umang/);
     expect(notifications.createNotification).toHaveBeenCalledWith('u1', expect.any(String), expect.any(String), 'CRISIS_DETECTED');
-    expect(notifications.notifyLinkedTherapistsOfCrisis).toHaveBeenCalledWith('u1', 'mood');
+    expect(notifications.alertSupporters).toHaveBeenCalledWith('u1', 'mood', 'I am ona kils you');
   });
 
   it('an ordinary check-in (with or without a note) alerts no one', async () => {
@@ -51,6 +51,6 @@ describe('MoodService.create', () => {
       expect(log.crisisSupport).toBeUndefined();
     }
     expect(notifications.createNotification).not.toHaveBeenCalled();
-    expect(notifications.notifyLinkedTherapistsOfCrisis).not.toHaveBeenCalled();
+    expect(notifications.alertSupporters).not.toHaveBeenCalled();
   });
 });

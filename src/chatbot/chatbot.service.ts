@@ -101,7 +101,7 @@ export class ChatbotService {
         'We noticed you may be in crisis. Please call Umang: 0317-4288665 or book a therapist session.',
         'CRISIS_DETECTED',
       );
-      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'chat');
+      await this.notificationService.alertSupporters(userId, 'chat', dto.content);
       return {
         reply: CRISIS_RESPONSE,
         detectedEmotion: emotion,

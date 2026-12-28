@@ -58,6 +58,8 @@ describe('SignalService', () => {
       depressionLanguageScore: 0.7,
       anxietyLanguageScore: 0.2,
       stressLanguageScore: 0.3,
+      ocdLanguageScore: 0.6,
+      bipolarLanguageScore: 0.1,
       unavailableSignals: [],
       crisisFlag: false,
       models: {},
@@ -67,7 +69,7 @@ describe('SignalService', () => {
     it('stores the derived scores, tagged with their source, and no text', async () => {
       await service.saveText('u1', { ...base, transcript: 'never stored' }, 'voice');
       const [row] = saved();
-      expect(row.payload).toMatchObject({ source: 'voice', depressionLanguageScore: 0.7, crisisFlag: false });
+      expect(row.payload).toMatchObject({ source: 'voice', depressionLanguageScore: 0.7, ocdLanguageScore: 0.6, bipolarLanguageScore: 0.1, crisisFlag: false });
       expect(JSON.stringify(row)).not.toContain('never stored');
     });
 

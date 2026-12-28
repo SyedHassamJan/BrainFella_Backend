@@ -4,6 +4,8 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { MailService, escapeHtml } from 'src/common/mail.service';
 import { linkedTherapistIds } from 'src/common/patient-access';
 import { SLEEP_ALERT_WINDOW_MS } from 'src/mood/sleep-rule';
+import { cleanPermissions } from 'src/guardian/guardian-permissions';
+import { GUARDIAN_ALERT_WINDOW_MS, guardianCrisisEmail, shouldWithholdWords } from './guardian-mail';
 
 /** Where a crisis signal came from (used only to word the alert; no content is shared). */
 export type CrisisSource = 'journal' | 'chat' | 'screening' | 'questionnaire' | 'mood' | 'pathway' | 'activity' | 'guardian';
@@ -49,6 +51,64 @@ export class NotificationService {
     // Also to the user's phone (neutral lock-screen text); fire-and-forget, never blocks or fails the caller.
     void this.push?.sendToUser(userId, type, created?.id);
     return created;
+  }
+
+  /**
+   * The one call to make when a patient's own input raises a crisis flag: tells
+   * linked therapists, and the guardian if the patient chose that. `written` is
+   * the text that raised it (journal, check-in note or chat only); it reaches a
+   * guardian only under the rules in notifyGuardianOfCrisis, and never a therapist
+   * alert. The guardian email is not awaited, so the patient never waits on it.
+   */
+  async alertSupporters(patientId: string, source: CrisisSource, written?: string): Promise<number> {
+    void this.notifyGuardianOfCrisis(patientId, written);
+    return this.notifyLinkedTherapistsOfCrisis(patientId, source);
+  }
+
+  /**
+   * Emails the guardian, if the patient turned on CRISIS_ALERT. The patient's words
+   * are included only if they also turned on CRISIS_WORDS, the guardian joined with
+   * the invite code (a typed address could be wrong), and the text does not suggest
+   * the family may be part of the problem. The patient is told afterwards; that
+   * notification is also what limits repeats. Never throws. Returns whether it was sent.
+   */
+  async notifyGuardianOfCrisis(patientId: string, written?: string, now: Date = new Date()): Promise<boolean> {
+    try {
+      if (process.env.CRISIS_EMAIL_ALERTS === 'false') return false;
+      const link = await this.prisma.guardianLink.findUnique({
+        where: { patientId },
+        include: { guardian: { select: { name: true, email: true, isActive: true } }, patient: { select: { name: true } } },
+      });
+      const permissions = cleanPermissions(link?.permissions ?? []);
+      if (!link || !permissions.includes('CRISIS_ALERT')) return false;
+      const recent = await this.prisma.notification.findFirst({
+        where: { userId: patientId, type: 'GUARDIAN_TOLD', createdAt: { gte: new Date(now.getTime() - GUARDIAN_ALERT_WINDOW_MS) } },
+        select: { id: true },
+      });
+      if (recent) return false;
+
+      const joined = link.guardian?.isActive ? link.guardian : null;
+      const guardianName = link.guardianName || joined?.name || null;
+      const names = [link.guardianName, joined?.name].filter(Boolean).join(' ');
+      const text = written?.trim();
+      const words = text && joined && permissions.includes('CRISIS_WORDS') && !shouldWithholdWords(text, names) ? text : null;
+      const mail = guardianCrisisEmail({ guardianName, patientName: link.patient.name?.trim() || 'Someone you support', words, when: now });
+      const sent = await this.mail.send({ to: joined?.email ?? link.guardianEmail, ...mail });
+      if (!sent) {
+        this.logger.error(`guardian crisis email was not sent for patient ${patientId}`);
+        return false;
+      }
+      await this.createNotification(
+        patientId,
+        'We let your guardian know',
+        `As you chose, we emailed ${guardianName ?? 'your guardian'} to ask them to check in with you.${words ? ' The email included what you wrote.' : ' It did not include what you wrote.'} You can change this in Profile → Guardian.`,
+        'GUARDIAN_TOLD',
+      );
+      return true;
+    } catch (e) {
+      this.logger.error(`could not email the guardian of patient ${patientId}: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   /**

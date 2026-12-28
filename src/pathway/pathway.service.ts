@@ -3,7 +3,9 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
 import { Pathway } from 'src/types/enums';
+import { ACTIVE_PATHWAYS } from 'src/common/scope';
 import { INSTRUMENTS } from 'src/questionnaire/instruments';
+import { interpret } from 'src/questionnaire/interpretation';
 import { PATHWAYS } from './pathway-content';
 import { NEXT_STEP_TEXT, NextStep, PathwayAnswer, cleanAnswers, routeAnswers } from './pathway-rules';
 import { NEXT_STEP_TEXT_UR, OPTION_UR, PATHWAY_UR, QUESTION_UR, UR_TRANSLATION_NOTE, UR_TRANSLATION_STATUS } from './pathway-content-ur';
@@ -103,14 +105,14 @@ export class PathwayService {
         'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
         'CRISIS_DETECTED',
       );
-      await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'pathway');
+      await this.notificationService.alertSupporters(userId, 'pathway');
     }
     return this.buildSummary(row);
   }
 
   getMyAssessments(userId: string, pathway?: Pathway) {
     return this.prisma.pathwayAssessment.findMany({
-      where: { userId, ...(pathway && { pathway }) },
+      where: { userId, pathway: pathway ?? { in: ACTIVE_PATHWAYS } },
       select: { id: true, pathway: true, safetyFlag: true, nextStep: true, entryMode: true, createdAt: true, reviewStatus: true, reviewedAt: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -164,7 +166,6 @@ export class PathwayService {
     const def = PATHWAYS[row.pathway];
     const answers = (row.answers as PathwayAnswer[]) ?? [];
     const byId = new Map(answers.map((a) => [a.questionId, a]));
-    const nextStep = row.nextStep as NextStep;
 
     const [questionnaire, extras, tracking, observations, reviewer] = await Promise.all([
       def.questionnaire
@@ -184,6 +185,11 @@ export class PathwayService {
       this.guardianService.recentObservations(row.userId, OBSERVATION_DAYS, now),
       row.reviewedById ? this.prisma.user.findUnique({ where: { id: row.reviewedById }, select: { name: true } }) : null,
     ]);
+
+    // A questionnaire at or above its published cut-off also calls for an assessment,
+    // even when the guided questions alone pointed to nothing.
+    const screenPositive = [questionnaire, ...extras].some((q) => q && interpret(q.type, q.score, q.subscores)?.screenPositive);
+    const nextStep: NextStep = row.nextStep === 'information' && screenPositive ? 'routine_assessment' : (row.nextStep as NextStep);
 
     return {
       id: row.id,
@@ -209,7 +215,8 @@ export class PathwayService {
             type: questionnaire.type,
             takenAt: questionnaire.createdAt,
             score: questionnaire.score,
-            result: questionnaire.severityLabel,
+            result: interpret(questionnaire.type, questionnaire.score, questionnaire.subscores)?.rating ?? questionnaire.severityLabel,
+            interpretation: interpret(questionnaire.type, questionnaire.score, questionnaire.subscores),
             subscores: questionnaire.subscores,
             scoringVersion: questionnaire.scoringVersion,
           }
@@ -223,7 +230,8 @@ export class PathwayService {
           type: q.type,
           takenAt: q.createdAt,
           score: q.score,
-          result: q.severityLabel,
+          result: interpret(q.type, q.score, q.subscores)?.rating ?? q.severityLabel,
+          interpretation: interpret(q.type, q.score, q.subscores),
         })),
       tracking,
       guardianObservations: {

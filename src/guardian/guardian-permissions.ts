@@ -1,10 +1,14 @@
 /**
  * What a patient may let their guardian see. Each category is a summary, never
- * the private content behind it. Journal entries, chat messages, check-in notes,
- * questionnaire answers and the answers to the guided questions are NEVER
- * shareable with a guardian (Disorder-Specific Report §10: a family member does
- * not automatically have permission to see private conversations, journals or
+ * the private content behind it. A guardian can never browse journal entries,
+ * chat messages, check-in notes, questionnaire answers or the answers to the
+ * guided questions (Disorder-Specific Report §10: a family member does not
+ * automatically have permission to see private conversations, journals or
  * questionnaire responses).
+ *
+ * The one exception is CRISIS_WORDS: the patient may choose, separately, that a
+ * crisis email quotes the one text that raised the concern. Everything is off
+ * until the patient ticks it.
  */
 export const GUARDIAN_PERMISSIONS = {
   MOOD_SLEEP: {
@@ -23,10 +27,29 @@ export const GUARDIAN_PERMISSIONS = {
     label: 'Therapy sessions',
     detail: 'Upcoming and past session dates and their status. Never session notes.',
   },
+  DAILY_SUMMARY: {
+    label: 'Daily email',
+    detail: 'An evening email on days you use the app: how many check-ins, entries and activities, the mood you chose most, and whether you may have needed extra support. Never what you wrote.',
+  },
+  CRISIS_ALERT: {
+    label: 'Email them if I may be in crisis',
+    detail: 'An email straight away, asking them to check on you. It does not include what you wrote.',
+  },
+  CRISIS_WORDS: {
+    label: 'Include what I wrote in the crisis email',
+    detail:
+      'Adds the journal entry, check-in note or chat message that caused the alert. Works only after they join with your invite code. Left out if it mentions family, home or someone hurting you. Choose this only if you feel safe with them reading it.',
+  },
 } as const;
 
 export type GuardianPermission = keyof typeof GUARDIAN_PERMISSIONS;
 export const GUARDIAN_PERMISSION_KEYS = Object.keys(GUARDIAN_PERMISSIONS) as GuardianPermission[];
+
+/**
+ * Choices about emails, not pages. The guardian is not shown whether these are
+ * on or off, so nobody can press the patient about a choice they made.
+ */
+export const EMAIL_PERMISSION_KEYS: readonly GuardianPermission[] = ['DAILY_SUMMARY', 'CRISIS_ALERT', 'CRISIS_WORDS'];
 
 /** Observable changes a guardian can record. Private experiences (thoughts, urges, voices) are not observable. */
 export const OBSERVATION_CATEGORIES = {
@@ -49,7 +72,7 @@ export function normalizeInviteCode(code: string): string {
   return code.replace(/[\s-]/g, '').toUpperCase();
 }
 
-/** Keeps known permission keys only, without duplicates, in a stable order. */
+/** Keeps known permission keys only, without duplicates, in a stable order. CRISIS_WORDS means nothing without CRISIS_ALERT. */
 export function cleanPermissions(input: string[]): GuardianPermission[] {
-  return GUARDIAN_PERMISSION_KEYS.filter((k) => input.includes(k));
+  return GUARDIAN_PERMISSION_KEYS.filter((k) => input.includes(k) && (k !== 'CRISIS_WORDS' || input.includes('CRISIS_ALERT')));
 }

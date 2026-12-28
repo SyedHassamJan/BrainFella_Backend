@@ -12,7 +12,7 @@ const FALLBACK = "I'm here for you. Could you tell me a little more about how yo
 describe('ChatbotService.sendMessage', () => {
   const realFetch = global.fetch;
   let prisma: any;
-  let notifications: { createNotification: jest.Mock; notifyLinkedTherapistsOfCrisis: jest.Mock };
+  let notifications: { createNotification: jest.Mock; alertSupporters: jest.Mock };
   let service: ChatbotService;
   let groqCalls: any[];
   let groqImpl: () => any;
@@ -34,7 +34,7 @@ describe('ChatbotService.sendMessage', () => {
       chatSession: { findFirst: jest.fn().mockResolvedValue({ id: 's1', userId: 'u1' }) },
       chatMessage: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn().mockResolvedValue({}), createMany: jest.fn().mockResolvedValue({}) },
     };
-    notifications = { createNotification: jest.fn().mockResolvedValue({}), notifyLinkedTherapistsOfCrisis: jest.fn().mockResolvedValue(0) };
+    notifications = { createNotification: jest.fn().mockResolvedValue({}), alertSupporters: jest.fn().mockResolvedValue(0) };
     service = new ChatbotService(prisma, notifications as any);
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -110,13 +110,13 @@ describe('ChatbotService.sendMessage', () => {
       expect(r.reply).toMatch(/0317-4288665/);
       expect(groqCalls).toHaveLength(0);
       expect(notifications.createNotification).toHaveBeenCalledWith('u1', expect.any(String), expect.any(String), 'CRISIS_DETECTED');
-      expect(notifications.notifyLinkedTherapistsOfCrisis).toHaveBeenCalledWith('u1', 'chat');
+      expect(notifications.alertSupporters).toHaveBeenCalledWith('u1', 'chat', 'I want to die');
       expect(prisma.chatMessage.create).toHaveBeenCalledTimes(2);
     });
 
     it('does not alert anyone for an ordinary message', async () => {
       await send();
-      expect(notifications.notifyLinkedTherapistsOfCrisis).not.toHaveBeenCalled();
+      expect(notifications.alertSupporters).not.toHaveBeenCalled();
     });
   });
 

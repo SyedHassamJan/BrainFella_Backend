@@ -3,12 +3,16 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { containsCrisisKeywords } from 'src/common/crisis';
 import { assertTherapistPatientLink } from 'src/common/patient-access';
+import { ACTIVE_PATHWAYS } from 'src/common/scope';
 import { Pathway } from 'src/types/enums';
+import { withSource } from './activity-sources';
+import { classifyThought } from './thinking-patterns';
 import { ActivityField, cleanActivityAnswers } from './activity-fields';
 import { CreateExerciseDto } from './dto/create-exercise.dto';
 import { CompleteExerciseDto } from './dto/complete-exercise.dto';
@@ -21,15 +25,17 @@ export class CbtService {
   ) {}
 
   async getAll(category?: string, difficulty?: string, pathway?: Pathway) {
-    return this.prisma.cbtExercise.findMany({
+    const exercises = await this.prisma.cbtExercise.findMany({
       where: {
         isActive: true,
         ...(category ? { category } : {}),
         ...(difficulty ? { difficulty } : {}),
-        ...(pathway ? { pathway } : {}),
+        // General exercises plus the pathways in scope (common/scope.ts).
+        ...(pathway ? { pathway } : { OR: [{ pathway: null }, { pathway: { in: ACTIVE_PATHWAYS } }] }),
       },
       orderBy: pathway ? { createdAt: 'asc' } : { createdAt: 'desc' },
     });
+    return exercises.map(withSource);
   }
 
   async getOne(id: string) {
@@ -37,7 +43,7 @@ export class CbtService {
       where: { id },
     });
     if (!exercise) throw new NotFoundException('Exercise not found');
-    return exercise;
+    return withSource(exercise);
   }
 
   async create(dto: CreateExerciseDto) {
@@ -95,6 +101,23 @@ export class CbtService {
     return { ...entry, ...(isCrisis && { crisisSupport: CRISIS_SUPPORT }) };
   }
 
+  /**
+   * "Spot the thinking pattern": an AI suggestion the patient can ignore. The
+   * crisis check runs first, and a crisis thought is never sent to the model
+   * or answered with a thinking exercise.
+   */
+  async spotThinkingPattern(userId: string, thought: string, situation?: string) {
+    if (containsCrisisKeywords(`${situation ?? ''}\n${thought}`)) {
+      await this.raiseCrisis(userId);
+      return { patterns: [], crisisSupport: CRISIS_SUPPORT };
+    }
+    try {
+      return { patterns: await classifyThought(thought, situation) };
+    } catch {
+      throw new ServiceUnavailableException("We couldn't check this right now. You can carry on without it.");
+    }
+  }
+
   getMyEntries(userId: string, exerciseId?: string) {
     return this.prisma.activityEntry.findMany({
       where: { userId, ...(exerciseId && { exerciseId }) },
@@ -116,7 +139,7 @@ export class CbtService {
       'We noticed you may be going through a very difficult time. Please reach out to our helpline: Umang 0317-4288665 or book a session with a therapist.',
       'CRISIS_DETECTED',
     );
-    await this.notificationService.notifyLinkedTherapistsOfCrisis(userId, 'activity');
+    await this.notificationService.alertSupporters(userId, 'activity');
   }
 }
 

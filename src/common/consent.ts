@@ -1,7 +1,7 @@
 import { PrismaService } from 'src/prisma/prisma.service';
 
 /** Bump when the wording of what a patient agrees to changes. */
-export const CONSENT_VERSION = '2026-12-05';
+export const CONSENT_VERSION = '2026-12-15';
 
 /**
  *  - GUARDIAN_SHARING / THERAPIST_SHARING: what a guardian or therapist may see

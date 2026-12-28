@@ -6,7 +6,11 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { SetGuardianDto } from './dto/set-guardian.dto';
 import { assertRealisticEmail } from 'src/common/email-check';
 import { normalizeWhatsappNumber } from 'src/therapist/therapist-files';
+import { recordConsent } from 'src/common/consent';
 import { Role } from 'src/types/enums';
+
+/** How long a patient stays marked "may need support" in their therapist's list. */
+export const NEEDS_SUPPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class UserService {
@@ -151,6 +155,20 @@ export class UserService {
 
   async setGuardian(userId: string, dto: SetGuardianDto) {
     await assertRealisticEmail(dto.guardianEmail);
+    const existing = await this.prisma.guardianLink.findUnique({ where: { patientId: userId } });
+    if (existing && existing.guardianEmail.toLowerCase() !== dto.guardianEmail.toLowerCase()) {
+      // A different person: nothing chosen for the previous guardian may carry over to them,
+      // and the previous guardian's account must stop having access.
+      await recordConsent(this.prisma, { patientId: userId, type: 'GUARDIAN_SHARING', subjectId: existing.guardianUserId, granted: false, scope: {} });
+      return await this.prisma.guardianLink.update({
+        where: { patientId: userId },
+        data: {
+          guardianName: null, guardianPhone: null, relationship: null,
+          ...dto,
+          guardianUserId: null, acceptedAt: null, isConfirmed: false, inviteCode: null, inviteExpiresAt: null, permissions: [],
+        },
+      });
+    }
     return await this.prisma.guardianLink.upsert({
       where: { patientId: userId },
       create: { patientId: userId, ...dto },
@@ -191,6 +209,26 @@ export class UserService {
       where: { id: { in: [...rows.keys()] }, isActive: true },
       select: { id: true, name: true, email: true, profileImage: true, patientProfile: true },
     });
+    // Who may be struggling: only for patients whose records this therapist may already read.
+    const readable = patients.map((p) => p.id).filter((id) => rows.get(id)!.viaAppointment || !!rows.get(id)!.sharedAt);
+    const flags = readable.length
+      ? await this.prisma.notification.findMany({
+          where: {
+            createdAt: { gte: new Date(Date.now() - NEEDS_SUPPORT_WINDOW_MS) },
+            OR: [
+              { type: 'CRISIS_DETECTED', userId: { in: readable } },
+              { type: 'CRISIS_ALERT', userId: therapistId, relatedUserId: { in: readable } }, // also covers guardian observations
+            ],
+          },
+          select: { type: true, userId: true, relatedUserId: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        })
+      : [];
+    const needsSupportAt = new Map<string, Date>();
+    for (const f of flags) {
+      const id = f.type === 'CRISIS_ALERT' ? f.relatedUserId! : f.userId;
+      if (!needsSupportAt.has(id)) needsSupportAt.set(id, f.createdAt); // newest first
+    }
     return patients
       .map((p) => {
         const r = rows.get(p.id)!;
@@ -202,9 +240,10 @@ export class UserService {
           sharedAt: r.sharedAt,
           contactedAt: r.contactedAt,
           lastSessionAt: r.lastSessionAt,
+          needsSupportAt: needsSupportAt.get(p.id) ?? null,
         };
       })
-      .sort((a, b) => Number(b.access) - Number(a.access) || a.name.localeCompare(b.name));
+      .sort((a, b) => Number(b.access) - Number(a.access) || Number(!!b.needsSupportAt) - Number(!!a.needsSupportAt) || a.name.localeCompare(b.name));
   }
 
   /** The mobile guided tour is shown until this is set (finished or skipped). */

@@ -12,9 +12,12 @@ import {
 import { JwtAuthGuard } from '../auth/guards/jwt-auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { ActiveQuestionnairePipe } from 'src/common/scope';
 import { QuestionnaireType, Role } from 'src/types/enums';
 import { QuestionnaireService } from './questionnaire.service';
 import { SubmitQuestionnaireDto } from './dto/submit-questionnaire.dto';
+
+const OPTIONAL_TYPE = new ParseEnumPipe(QuestionnaireType, { optional: true });
 
 // Static route segments (`history`) are declared before `:type` so they win.
 @UseGuards(JwtAuthGuard)
@@ -27,7 +30,7 @@ export class QuestionnaireController {
   @Get('history')
   getMyHistory(
     @Request() req,
-    @Query('type', new ParseEnumPipe(QuestionnaireType, { optional: true }))
+    @Query('type', OPTIONAL_TYPE)
     type?: QuestionnaireType,
   ) {
     return this.questionnaireService.getMyHistory(req.user.id, type);
@@ -37,7 +40,7 @@ export class QuestionnaireController {
   @Roles(Role.PATIENT)
   @UseGuards(RolesGuard)
   @Get('trend/:type')
-  getMyTrend(@Request() req, @Param('type', new ParseEnumPipe(QuestionnaireType)) type: QuestionnaireType) {
+  getMyTrend(@Request() req, @Param('type', ActiveQuestionnairePipe) type: QuestionnaireType) {
     return this.questionnaireService.getTrend(req.user.id, type);
   }
 
@@ -47,7 +50,7 @@ export class QuestionnaireController {
   getPatientHistory(
     @Request() req,
     @Param('userId') userId: string,
-    @Query('type', new ParseEnumPipe(QuestionnaireType, { optional: true }))
+    @Query('type', OPTIONAL_TYPE)
     type?: QuestionnaireType,
   ) {
     return this.questionnaireService.getPatientHistory(
@@ -59,7 +62,7 @@ export class QuestionnaireController {
 
   @Get(':type')
   getDefinition(
-    @Param('type', new ParseEnumPipe(QuestionnaireType))
+    @Param('type', ActiveQuestionnairePipe)
     type: QuestionnaireType,
   ) {
     return this.questionnaireService.getDefinition(type);
@@ -70,7 +73,7 @@ export class QuestionnaireController {
   @Post(':type/submit')
   submit(
     @Request() req,
-    @Param('type', new ParseEnumPipe(QuestionnaireType))
+    @Param('type', ActiveQuestionnairePipe)
     type: QuestionnaireType,
     @Body() dto: SubmitQuestionnaireDto,
   ) {
